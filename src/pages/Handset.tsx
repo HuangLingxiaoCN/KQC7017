@@ -17,7 +17,7 @@ import {
   X,
   Radio,
 } from "lucide-react";
-import { fmt, type Snapshot, type Order } from "../services/api";
+import { fmt, type Snapshot, type Order, type Nav } from "../services/api";
 import { Badge } from "./Queue";
 import { changeView, lab, persona } from "../device";
 import { Work } from "./Work";
@@ -31,7 +31,7 @@ export function Handset({
   go,
 }: {
   path: string;
-  go: (dest: string) => void;
+  go: Nav;
   db: Snapshot;
   live: boolean;
   refresh: () => void;
@@ -56,7 +56,7 @@ export function Handset({
     pop(undefined);
   }
   function back() {
-    go("");
+    return go("");
   }
   function change(t: string) {
     choose(t);
@@ -186,7 +186,7 @@ export function Handset({
               orders: [order, ...db.orders.filter((o) => o.id !== order.id)],
             }}
             task={task}
-            go={() => back()}
+            go={back}
           />
         ) : (
           <>

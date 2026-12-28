@@ -5,7 +5,7 @@ import { demo } from "./demo.mjs";
 import {
   browser,
   enter,
-  errors,
+  checkRejection,
   notes,
   ok,
   snap,
@@ -14,7 +14,21 @@ import {
 } from "./pages.mjs";
 try {
   const manager = await enter("M1");
-  await manager.getByText("T-014", { exact: true }).first().waitFor();
+  // The shared demo may already have approved or assigned the seed records.
+  const snapshot = await demo("M1")();
+  const free = snapshot.assets.find(
+    (asset) =>
+      !snapshot.plans.some(
+        (p) => p.asset === asset.id && p.kind === "Calibration" && !p.active_to,
+      ),
+  );
+  const queued = snapshot.tasks.find(
+    (t) =>
+      t.state === "Queued" &&
+      !snapshot.orders.some((o) => o.task_id === t.id && o.technician === "T1"),
+  );
+  assert(free && queued, "Need an unscheduled asset and an unassigned task");
+  await manager.getByText(queued.id, { exact: true }).first().waitFor();
   await snap(manager, "queue");
   const filter = manager.locator(".filters select");
   await filter.selectOption({ label: "Queued" });
@@ -29,12 +43,21 @@ try {
   assert(data.length === expected && data.every((d) => d.State === "Queued"));
   ok("QA13", expected + " rows on screen and in downloaded CSV, all Queued.");
   await manager.getByText("New plan").click();
-  await manager
-    .locator("input[type=file]")
-    .setInputFiles("fixtures/invalid.csv");
+  await manager.locator("input[type=file]").setInputFiles({
+    name: "invalid.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      fs
+        .readFileSync("fixtures/invalid.csv", "utf8")
+        .replace("OSC-04", free.id),
+    ),
+  });
   await manager.getByText("Preview plan").click();
   await manager.getByRole("alert").filter({ hasText: "Row 3" }).waitFor();
   await manager.getByText("Clear import").click();
+  await manager
+    .getByRole("combobox", { name: "Asset", exact: true })
+    .selectOption(free.id);
   await manager.locator("input[type=date]:visible").fill("2027-02-15");
   await manager.getByText("Preview plan").click();
   await manager.getByText(/Release 2027-02-08/).waitFor();
@@ -48,9 +71,10 @@ try {
   await manager.getByRole("button", { name: "Task queue" }).click();
   await manager
     .getByRole("row")
-    .filter({ hasText: "T-014" })
+    .filter({ hasText: queued.id })
     .getByText("Assign")
     .click();
+  await manager.locator(".split .slots button:enabled").first().click();
   await manager.getByText("Preview booking").click();
   await manager.getByText("Confirm assignment").waitFor();
   await snap(manager, "booking");
@@ -64,11 +88,13 @@ try {
   await snap(mobile, "phone");
   await mobile.reload();
   await mobile.getByText("Work order WO-000").waitFor();
-  await mobile.goto(url + "#work/T-014");
+  await mobile.goto(url + "#work/" + queued.id);
   await mobile.getByText(/unavailable for your account/).waitFor();
   ok(
     "QA12",
-    "Phone could open own WO-000 after reload, denied T-014 direct link.",
+    "Phone could open own WO-000 after reload, denied " +
+      queued.id +
+      " direct link.",
   );
   const phone = await enter("QT1", true);
   const fx = demo("QFX"),
@@ -144,7 +170,7 @@ try {
   const integration = await enter("FX");
   await integration.getByText("External events").waitFor();
   await snap(integration, "events");
-  assert.deepEqual(errors, []);
+  await checkRejection("preview_plan", /Row 3/);
   fs.writeFileSync(
     folder + "browser.json",
     JSON.stringify({ url, at: new Date(), notes }, null, 2),

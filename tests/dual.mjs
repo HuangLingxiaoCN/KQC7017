@@ -1,4 +1,4 @@
-import { pair, snap, errors, browser } from "./pages.mjs";
+import { pair, snap, checkClean, browser } from "./pages.mjs";
 import assert from "node:assert/strict";
 try {
   const { stage, web, phone } = await pair("M1", "T1");
@@ -51,7 +51,7 @@ try {
   await web.getByRole("heading", { name: "Task queue" }).waitFor();
   assert.equal(await web.getByLabel("Demo manager").inputValue(), "2");
   assert.equal(await phone.locator("input[type=password]").count(), 0);
-  assert.deepEqual(errors, []);
+  checkClean();
   console.log(
     "PASS direct access, three modes, reload, independent personas and events",
   );

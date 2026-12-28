@@ -21,6 +21,7 @@ export function Assign({ db, go, task: t }: Page & { task: Task }) {
     [busy, spin] = useState(false),
     [preview, show] = useState<{ token: string; name: string }>();
   async function submit() {
+    if (busy) return;
     spin(true);
     fail("");
     try {
@@ -38,7 +39,7 @@ export function Assign({ db, go, task: t }: Page & { task: Task }) {
         const r = await rpc<{ id: string }>("confirm", {
           token: preview.token,
         });
-        go(
+        await go(
           "work/" + t.id,
           "Work order " + r.id + " issued to " + preview.name + ".",
         );

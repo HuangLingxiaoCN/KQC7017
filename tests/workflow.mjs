@@ -1,8 +1,43 @@
-import { browser, enter, errors, snap, pair } from "./pages.mjs";
+import {
+  browser,
+  enter,
+  checkRejection,
+  snap,
+  pair,
+  folder,
+} from "./pages.mjs";
 import { demo } from "./demo.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
+// Record the first detail render, before a later dashboard can fix stale DOM.
+async function observeDetail(p) {
+  await p.locator("body").evaluate((body) => {
+    window.firstDetail = null;
+    const watch = new MutationObserver(() => {
+      const badge = body.querySelector(".workspace > .panel.spread .badge");
+      if (!badge) return;
+      window.firstDetail = {
+        hash: location.hash,
+        state: badge.textContent,
+        orders: Array.from(body.querySelectorAll(".workspace > .split h2"))
+          .map((h) => h.textContent)
+          .filter((text) => text.startsWith("Work order ")),
+      };
+      watch.disconnect();
+    });
+    watch.observe(body, { childList: true, subtree: true });
+  });
+}
+async function checkDetail(p, task, ...orders) {
+  const first = await p.locator("body").evaluate(() => window.firstDetail);
+  assert.deepEqual(first, {
+    hash: "#work/" + task,
+    state: "Assigned",
+    orders: orders.map((id) => "Work order " + id),
+  });
+  console.log("PASS first detail", first);
+}
 try {
   const [{ stage, web: a, phone: tech }, b, bridge] = await Promise.all([
     pair("QM1", "QT2"),
@@ -47,6 +82,14 @@ try {
     if (rework) await button(page, "13:00").click();
     await button(page, "Preview booking").click();
     await button(page, "Confirm assignment").waitFor();
+    await observeDetail(page);
+  }
+  for (const p of [stage, b]) {
+    await p.route("**/rest/v1/rpc/f3_demo_api", async (route) => {
+      if (route.request().postDataJSON()?.action === "dashboard")
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      await route.continue();
+    });
   }
   await Promise.all([preview(a, targets[0]), preview(b, targets[1])]);
   await Promise.all([a, b].map((p) => button(p, "Confirm assignment").click()));
@@ -63,7 +106,7 @@ try {
   else
     await stage
       .locator("#desktop")
-      .screenshot({ path: "test-results/conflict.png" });
+      .screenshot({ path: folder + "conflict.png" });
   const order = async (p) =>
     (
       await p
@@ -75,6 +118,7 @@ try {
       .split(" ")
       .pop();
   const first = await order(winner);
+  await checkDetail(winner, targets[win], first);
   const openIncoming = async (id) => {
     const notice = tech.locator(".incoming button").filter({ hasText: id });
     await notice.waitFor({ timeout: 8500 });
@@ -117,6 +161,7 @@ try {
     .waitFor();
   const second = await order(winner);
   assert.notEqual(first, second);
+  await checkDetail(winner, targets[win], second, first);
   await openIncoming(second);
   await review(second, "Passed");
   await tech
@@ -151,7 +196,7 @@ try {
       .waitFor();
   }
   await snap(stage, "dual-history");
-  assert.deepEqual(errors, []);
+  await checkRejection("confirm", /Slot unavailable/);
   const record = {
     day,
     first,
@@ -164,10 +209,7 @@ try {
     completed: true,
   };
   console.log(record);
-  fs.writeFileSync(
-    "test-results/workflow.json",
-    JSON.stringify(record, null, 2),
-  );
+  fs.writeFileSync(folder + "workflow.json", JSON.stringify(record, null, 2));
 } finally {
   await browser.close();
 }

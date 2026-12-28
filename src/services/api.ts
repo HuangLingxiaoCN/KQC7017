@@ -15,11 +15,14 @@ export async function rpc<T>(
   action: string,
   payload: unknown = {},
 ): Promise<T> {
-  const { data, error } = await cloud.rpc("f3_demo_api", {
+  const request = cloud.rpc("f3_demo_api", {
     persona,
     action,
     payload,
   });
+  const { data, error } = await (action === "dashboard"
+    ? request.abortSignal(AbortSignal.timeout(15000))
+    : request);
   if (error) throw Error(error.message);
   return data;
 }
@@ -99,7 +102,7 @@ export type Snapshot = {
   drafts: { id: string; proposal: Proposal; updated_at: string }[];
   notices: { id: string; task_id: string; kind: string; due_at: string }[];
 };
-export type Nav = (route: string, message?: string) => void;
+export type Nav = (route: string, message?: string) => Promise<void>;
 export type Page = { db: Snapshot; go: Nav };
 export function myDate(s: string) {
   return new Date(new Date(s).getTime() + 28800000).toISOString().slice(0, 10);

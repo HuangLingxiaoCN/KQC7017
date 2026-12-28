@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { cloud, message, rpc, type Snapshot, type Nav } from "./services/api";
@@ -10,27 +11,52 @@ import { Plans, PlanForm } from "./pages/Plans";
 import { Assign, Work, Bridge } from "./pages/Work";
 import "./styles.css";
 import "./mobile.css";
+
+// A pristine editor follows server revisions. Pin its key on the first edit
+// until the user leaves this route, including while a save is in flight.
+function PlanEditor(
+  props: Omit<React.ComponentProps<typeof PlanForm>, "onEdit">,
+) {
+  const version =
+    props.route === "draft"
+      ? props.db.drafts.find((d) => d.id === props.id)?.updated_at
+      : undefined;
+  const [pinned, pin] = useState<string>();
+  return (
+    <PlanForm
+      {...props}
+      key={pinned ?? version}
+      onEdit={() => pin((current) => current ?? version)}
+    />
+  );
+}
+
 function App() {
   const [db, update] = useState<Snapshot>(),
     [err, fail] = useState(""),
     [path, route] = useState(location.hash.slice(1)),
     [toast, notify] = useState(""),
     [live, connected] = useState(false);
-  const seq = useRef(0);
+  const latest = useRef<Promise<Snapshot | undefined> | null>(null);
   const listScroll = useRef(0);
-  const refresh = useCallback(async () => {
-    const id = ++seq.current;
-    try {
-      const next = await rpc<Snapshot>("dashboard");
-      if (id === seq.current) {
+  const refresh = useCallback(() => {
+    // A realtime refresh can overtake a post-write read. Its result must
+    // also settle the waiting navigation, even if the older request failed.
+    const read: Promise<Snapshot | undefined> = rpc<Snapshot>("dashboard").then(
+      (next) => {
+        if (latest.current !== read) return latest.current ?? undefined;
         update(next);
         fail("");
-      }
-    } catch (e) {
-      if (id === seq.current) {
+        return next;
+      },
+      (e) => {
+        if (latest.current !== read) return latest.current ?? undefined;
         fail(message(e));
-      }
-    }
+        return undefined;
+      },
+    );
+    latest.current = read;
+    return read;
   }, []);
   useEffect(() => {
     refresh();
@@ -60,7 +86,7 @@ function App() {
     window.addEventListener("hashchange", hash);
     window.addEventListener("online", refresh);
     return () => {
-      seq.current++;
+      latest.current = null;
       clearInterval(timer);
       window.removeEventListener("hashchange", hash);
       window.removeEventListener("online", refresh);
@@ -72,11 +98,24 @@ function App() {
     const timer = setTimeout(() => notify(""), 7000);
     return () => clearTimeout(timer);
   }, [toast]);
-  const go: Nav = (dest, msg) => {
+  const go: Nav = async (dest, msg) => {
     if (!path) listScroll.current = window.scrollY;
-    if (msg) refresh();
-    notify(msg || "");
-    location.hash = dest;
+    if (!msg) {
+      notify("");
+      location.hash = dest;
+      return;
+    }
+    const next = await refresh();
+    if (location.hash.slice(1) !== path) return;
+    // Commit the destination and snapshot together before another click.
+    // A failed read after a successful write must only offer a read retry.
+    flushSync(() => {
+      update(next);
+      if (!next) fail(msg + " Latest data unavailable. Retry to reload.");
+      notify(next ? msg : "");
+      route(dest);
+      location.hash = dest;
+    });
   };
   const [mode, id] = path.split("/"),
     mgr = db?.user.role === "manager",
@@ -100,7 +139,7 @@ function App() {
       return <Assign {...props} task={t} key={t.id} />;
     if (mgr && mode === "plans") return <Plans {...props} />;
     if (mgr && plans)
-      return <PlanForm {...props} route={mode} id={id} key={path} />;
+      return <PlanEditor {...props} route={mode} id={id} key={path} />;
     return (
       <p className="panel">This record is unavailable for your account.</p>
     );

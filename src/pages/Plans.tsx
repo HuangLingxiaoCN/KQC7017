@@ -22,6 +22,20 @@ type Preview = {
 };
 export function Plans({ db, go }: Page) {
   const [error, fail] = useState("");
+  const [busy, spin] = useState(false);
+  async function remove(id: string) {
+    if (busy || !confirm("Permanently delete this draft?")) return;
+    spin(true);
+    fail("");
+    try {
+      await rpc("delete_draft", { id });
+      await go("plans", "Draft deleted.");
+    } catch (e) {
+      fail(message(e));
+    } finally {
+      spin(false);
+    }
+  }
   return (
     <>
       <div className="title">
@@ -29,7 +43,7 @@ export function Plans({ db, go }: Page) {
           <small>{db.lab}</small>
           <h1>Maintenance plans</h1>
         </div>
-        <button className="primary" onClick={() => go("plan")}>
+        <button className="primary" disabled={busy} onClick={() => go("plan")}>
           <Plus />
           New plan
         </button>
@@ -44,18 +58,13 @@ export function Plans({ db, go }: Page) {
               {d.proposal.asset} · {d.proposal.kind}
             </b>
             <span>Saved {fmt(d.updated_at)}</span>
-            <button onClick={() => go("draft/" + d.id)}>Edit draft</button>
+            <button disabled={busy} onClick={() => go("draft/" + d.id)}>
+              Edit draft
+            </button>
             <button
               aria-label="Delete draft"
-              onClick={async () => {
-                if (confirm("Permanently delete this draft?"))
-                  try {
-                    await rpc("delete_draft", { id: d.id });
-                    go("plans", "Draft deleted.");
-                  } catch (e) {
-                    fail(message(e));
-                  }
-              }}
+              disabled={busy}
+              onClick={() => remove(d.id)}
             >
               <Trash2 />
             </button>
@@ -79,7 +88,9 @@ export function Plans({ db, go }: Page) {
             {p.active_to ? (
               <Badge state="Superseded" />
             ) : (
-              <button onClick={() => go("revise/" + p.id)}>Revise</button>
+              <button disabled={busy} onClick={() => go("revise/" + p.id)}>
+                Revise
+              </button>
             )}
           </div>
         ))}
@@ -92,7 +103,8 @@ export function PlanForm({
   go,
   route,
   id,
-}: Page & { route: string; id: string }) {
+  onEdit,
+}: Page & { route: string; id: string; onEdit: () => void }) {
   const draft = db.drafts.find((x) => x.id === id),
     old = db.plans.find((x) => x.id === id);
   const [p, set] = useState<Proposal>(
@@ -120,18 +132,27 @@ export function PlanForm({
     required: true,
     value: p[k] || "",
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+      onEdit();
       set({ ...p, [k]: e.target.value });
       show([]);
       fail("");
     },
   });
-  async function send(action: string) {
+  async function send(
+    action: "save_draft" | "approve" | "preview_plan" | "decline",
+  ) {
+    if (busy) return;
+    if (action !== "preview_plan") onEdit();
     spin(true);
     fail("");
     try {
+      if (action === "decline") {
+        await go("plans", "Approval declined. Existing plans unchanged.");
+        return;
+      }
       if (action === "save_draft") {
         await rpc(action, { id: draft?.id, proposal: p });
-        go("plans", "Draft saved.");
+        await go("plans", "Draft saved.");
         return;
       }
       const result = await rpc<Preview[]>(action, {
@@ -139,7 +160,7 @@ export function PlanForm({
         draft: draft?.id,
       });
       if (action === "approve")
-        go(
+        await go(
           "plans",
           "Approved " +
             result.map((v) => v.id + " · next due " + v.due).join(", "),
@@ -336,9 +357,7 @@ export function PlanForm({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() =>
-                  go("plans", "Approval declined. Existing plans unchanged.")
-                }
+                onClick={() => send("decline")}
               >
                 Decline
               </button>

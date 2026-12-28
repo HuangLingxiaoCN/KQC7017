@@ -12,7 +12,9 @@ if (
   ].includes(url)
 )
   throw Error("Unexpected test host");
-const folder = "test-results/";
+const folder = process.env.F3_RESULTS_DIR
+  ? process.env.F3_RESULTS_DIR + "/"
+  : "test-results/";
 fs.mkdirSync(folder, { recursive: true });
 const browser = await chromium.launch({
   headless: true,
@@ -32,6 +34,43 @@ const snap = async (p, name) => {
   await p.evaluate(() => document.fonts.ready);
   await p.screenshot({ path: folder + name + ".png", fullPage: true });
 };
+// Chrome also reports an HTTP 400 in the console for the two negative
+// cases. Verify the exact RPC, response and count alongside its diagnostic.
+const rejections = [];
+const diagnostics = [];
+export async function checkRejection(action, reason) {
+  assert.equal(rejections.length, 1);
+  const { response, body } = rejections[0];
+  assert.equal(response.request().postDataJSON().action, action);
+  const { message } = await body;
+  assert.match(message, reason);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(diagnostics, [response.url()]);
+  console.log("Expected RPC rejection", action, response.status(), message);
+}
+export function checkClean() {
+  assert.deepEqual(errors, []);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(rejections.length, 0);
+}
+function watch(page) {
+  page.on("response", (r) => {
+    if (r.status() === 400 && r.url().endsWith("/rpc/f3_demo_api"))
+      rejections.push({ response: r, body: r.json() });
+  });
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (msg) => {
+    if (msg.type() !== "error") return;
+    if (
+      /^Failed to load resource: the server responded with a status of 400 /.test(
+        msg.text(),
+      ) &&
+      msg.location().url.endsWith("/rpc/f3_demo_api")
+    ) {
+      diagnostics.push(msg.location().url);
+    } else errors.push(msg.text());
+  });
+}
 async function enter(id, mobile = false) {
   const page = await browser.newPage({
     viewport: mobile
@@ -41,10 +80,7 @@ async function enter(id, mobile = false) {
     hasTouch: mobile,
   });
   page.setDefaultTimeout(18000);
-  page.on("pageerror", (e) => {
-    errors.push(e.message);
-    console.log("Page error", e.message);
-  });
+  watch(page);
   page.on("response", (r) => {
     if (r.url().includes("/assets/index-") && r.url().endsWith(".js"))
       console.log("bundle", r.url().split("/").pop());
@@ -71,7 +107,7 @@ async function pair(manager, technician) {
   const stage = await browser.newPage({
     viewport: { width: 1600, height: 960 },
   });
-  stage.on("pageerror", (e) => errors.push(e.message));
+  watch(stage);
   stage.setDefaultTimeout(20000);
   const link = new URL(url);
   if (manager.startsWith("Q")) link.searchParams.set("lab", "QA");
@@ -85,4 +121,4 @@ async function pair(manager, technician) {
   await phone.getByRole("heading", { name: "My work" }).waitFor();
   return { stage, web, phone };
 }
-export { browser, enter, errors, notes, ok, snap, url, folder, pair };
+export { browser, enter, notes, ok, snap, url, folder, pair };

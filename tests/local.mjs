@@ -5,7 +5,7 @@ const server = await preview({
 });
 try {
   for (const name of process.argv.slice(2)) {
-    if (!["dual", "browser", "workflow"].includes(name))
+    if (!["dual", "browser", "workflow", "navigation"].includes(name))
       throw Error("Unknown suite");
 
     const child = spawn(process.execPath, ["tests/" + name + ".mjs"], {
