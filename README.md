@@ -10,6 +10,16 @@ Open [Side by side](https://huanglingxiaocn.github.io/KQC7017/#both) on a comput
 
 **Desktop**, **Phone** and **Side by side** keep the same two sessions running. The full-screen control hides the toolbar until you exit. Each pane independently requests its own demo view. On a narrow phone screen, opening the main URL directly uses the responsive client without the outer frame. Open [Manager B](https://huanglingxiaocn.github.io/KQC7017/?client=desktop&person=2) and [Events](https://huanglingxiaocn.github.io/KQC7017/?client=events) separately for a concurrent scenario.
 
+### Direct links for demonstrations
+
+| Screen | First view |
+|---|---|
+| [Manager](https://huanglingxiaocn.github.io/KQC7017/?client=desktop) | Task queue for Nadia Tan |
+| [Technician](https://huanglingxiaocn.github.io/KQC7017/?client=phone) | My work for A. Lim |
+| [Phone preview](https://huanglingxiaocn.github.io/KQC7017/#phone) | Framed phone with the option to return to both panes |
+
+To check current sandbox records in the Supabase Table Editor, select the `f3_demo` schema. The earlier `f3` tables are separate. The demo has its own work order numbers and task history.
+
 ## Run the client
 
 Use Node.js 22.14 or newer (24 in CI). The default build points to the deployed teaching database. Use a separate project for experiments. No API secrets are required to build.
