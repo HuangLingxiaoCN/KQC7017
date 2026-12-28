@@ -122,6 +122,63 @@ try {
       "0",
     );
     await demo("M1", "delete_draft", draft);
+    const today = (await demo("M1")).today;
+    const initial = {
+      ...proposal,
+      owner: "T1",
+      anchor: today,
+      lead: 7,
+      months: 6,
+    };
+    const [first] = await demo("M1", "approve", { rows: [initial] });
+    const revision = { ...initial, replaces: first.id, months: 3 };
+    await demo("M1", "preview_plan", { rows: [revision] });
+    const [second] = await demo("M1", "approve", { rows: [revision] });
+    const change = (id, action, who = "M1") => demo(who, action, { id });
+    await assert.rejects(
+      change(second.id, "delete_plan", "T1"),
+      /not permitted/,
+    );
+    await assert.rejects(
+      change(second.id, "delete_plan", "QM1"),
+      /unavailable/,
+    );
+    await change(first.id, "delete_plan");
+    await change(first.id, "restore_plan");
+    await change(second.id, "delete_plan");
+    await q("select f3_demo.tick()");
+    const snapshot = await demo("M1");
+    assert(snapshot.plans.find((p) => p.id === second.id).deleted_at);
+    assert(
+      !snapshot.tasks.some((t) => t.asset === proposal.asset && t.plan_id),
+    );
+    const [replacement] = await demo("M1", "approve", { rows: [initial] });
+    await assert.rejects(change(second.id, "restore_plan"), /Another schedule/);
+    await change(replacement.id, "delete_plan");
+    await change(second.id, "restore_plan");
+    await q("select f3_demo.tick(); select f3_demo.tick()");
+    assert.equal(
+      (await demo("M1")).tasks.filter((t) => t.plan_id === second.id).length,
+      1,
+    );
+    const conflict = { ...revision, replaces: second.id };
+    for (const action of ["preview_plan", "approve"]) {
+      await assert.rejects(demo("M1", action, { rows: [conflict] }), {
+        message: /^A task already exists/,
+      });
+    }
+    await assert.rejects(
+      demo("M1", "preview_plan", { rows: [conflict], source: "csv" }),
+      { message: /^Row 2/ },
+    );
+    await change(second.id, "delete_plan");
+    assert.equal(
+      (await demo("M1")).tasks.filter((t) => t.plan_id === second.id).length,
+      1,
+    );
+    console.log(
+      "PASS same-day revision, CSV errors, delete, restore and task protection",
+    );
     console.log("PASS anonymous demo and private lab isolation");
   } finally {
     await demoClient.query("reset role");

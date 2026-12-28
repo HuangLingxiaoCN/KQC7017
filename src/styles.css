@@ -485,6 +485,13 @@ form [role="alert"] {
   margin-top: 16px;
   flex-wrap: wrap;
 }
+.delete-plan {
+  color: #9d3622;
+}
+.panel > summary {
+  cursor: pointer;
+  font-weight: 700;
+}
 .list span:first-of-type {
   margin-right: auto;
 }

@@ -23,6 +23,25 @@ type Preview = {
 export function Plans({ db, go }: Page) {
   const [error, fail] = useState("");
   const [busy, spin] = useState(false);
+  const schedules = db.plans.filter((plan) => !plan.deleted_at);
+  const deleted = db.plans.filter((plan) => plan.deleted_at);
+  async function changeSchedule(id: string, restore = false) {
+    if (busy) return;
+    const prompt = restore
+      ? `Restore ${id}? Any outstanding releases for this schedule will resume.`
+      : `Delete ${id}? This stops future task releases. Existing tasks and deadlines stay unchanged. You can restore it from Deleted schedules.`;
+    if (!confirm(prompt)) return;
+    spin(true);
+    fail("");
+    try {
+      await rpc(restore ? "restore_plan" : "delete_plan", { id });
+      await go("plans", id + (restore ? " restored." : " deleted."));
+    } catch (e) {
+      fail(message(e));
+    } finally {
+      spin(false);
+    }
+  }
   async function remove(id: string) {
     if (busy || !confirm("Permanently delete this draft?")) return;
     spin(true);
@@ -73,8 +92,8 @@ export function Plans({ db, go }: Page) {
       </section>
       <section className="panel">
         <h2>Approved schedules</h2>
-        {!db.plans.length && <p>No approved plans yet.</p>}
-        {db.plans.map((p) => (
+        {!schedules.length && <p>No approved plans yet.</p>}
+        {schedules.map((p) => (
           <div className="list" key={p.id}>
             <b>
               {p.id} · {p.asset}
@@ -92,9 +111,40 @@ export function Plans({ db, go }: Page) {
                 Revise
               </button>
             )}
+            <button
+              className="delete-plan"
+              aria-label={`Delete ${p.id}`}
+              disabled={busy}
+              onClick={() => changeSchedule(p.id)}
+            >
+              <Trash2 /> Delete
+            </button>
           </div>
         ))}
       </section>
+      {deleted.length > 0 && (
+        <details className="panel">
+          <summary>Deleted schedules ({deleted.length})</summary>
+          {deleted.map((p) => (
+            <div className="list" key={p.id}>
+              <b>
+                {p.id} · {p.asset}
+              </b>
+              <span>
+                {p.kind} · Every {p.months} months
+              </span>
+              <span>Deleted {fmt(p.deleted_at!)}</span>
+              <button
+                aria-label={`Restore ${p.id}`}
+                disabled={busy}
+                onClick={() => changeSchedule(p.id, true)}
+              >
+                Restore
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
     </>
   );
 }
@@ -106,7 +156,7 @@ export function PlanForm({
   onEdit,
 }: Page & { route: string; id: string; onEdit: () => void }) {
   const draft = db.drafts.find((x) => x.id === id),
-    old = db.plans.find((x) => x.id === id);
+    old = db.plans.find((x) => x.id === id && !x.active_to && !x.deleted_at);
   const [p, set] = useState<Proposal>(
     draft?.proposal || {
       asset:
@@ -117,7 +167,11 @@ export function PlanForm({
       owner: old?.owner_id || db.people[0]?.id,
       months: String(old?.months || 6),
       lead: String(old?.lead ?? 7),
-      anchor: addDays(db.today, 14),
+      anchor: old
+        ? old.next_due < db.today
+          ? db.today
+          : old.next_due
+        : addDays(db.today, 14),
       replaces: old?.id,
     },
   );
@@ -156,6 +210,7 @@ export function PlanForm({
         return;
       }
       const result = await rpc<Preview[]>(action, {
+        source: batch.length ? "csv" : "form",
         rows: batch.length ? batch : [p],
         draft: draft?.id,
       });
@@ -303,7 +358,7 @@ export function PlanForm({
                 </div>
                 <p className="muted">
                   {p.replaces
-                    ? "Existing task deadlines stay unchanged."
+                    ? "Keep the date to change only the interval. Existing task deadlines stay unchanged."
                     : "Approval creates a recurring schedule."}
                 </p>
                 {!draft && !old && (

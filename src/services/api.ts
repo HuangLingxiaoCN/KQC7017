@@ -56,6 +56,7 @@ export type Plan = {
   lead: number;
   next_due: string;
   active_to: string | null;
+  deleted_at: string | null;
 };
 export type Task = {
   id: string;
