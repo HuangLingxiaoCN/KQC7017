@@ -313,8 +313,8 @@ export function Bridge({ db }: Page) {
         </div>
       </div>
       <p>
-        These simulated F2 and F5 events update real lab records. Use fictional
-        data only.
+        These F2 and F5 events update the shared demo lab. Use fictional data
+        only.
       </p>
       {msg && <p role="status">{msg}</p>}
       {err && <p role="alert">{err}</p>}

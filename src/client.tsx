@@ -1,33 +1,16 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowLeft, LogOut, RefreshCw } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import { cloud, message, rpc, type Snapshot, type Nav } from "./services/api";
-import { Brand, Login } from "./pages/Login";
+
 import { Handset } from "./pages/Handset";
-import { client } from "./device";
+import { client, changeView, lab, persona } from "./device";
 import { Queue } from "./pages/Queue";
 import { Plans, PlanForm } from "./pages/Plans";
 import { Assign, Work, Bridge } from "./pages/Work";
 import "./styles.css";
 import "./mobile.css";
 function App() {
-  const [uid, set] = useState<string | null>();
-  useEffect(() => {
-    const { data } = cloud.auth.onAuthStateChange((event, s) => {
-      if (event === "SIGNED_OUT") location.hash = "";
-      set(s?.user.id || null);
-    });
-    return () => data.subscription.unsubscribe();
-  }, []);
-  return uid === undefined ? (
-    <p className="empty">Connecting…</p>
-  ) : uid ? (
-    <Lab key={uid} uid={uid} />
-  ) : (
-    <Login />
-  );
-}
-function Lab({ uid }: { uid: string }) {
   const [db, update] = useState<Snapshot>(),
     [err, fail] = useState(""),
     [path, route] = useState(location.hash.slice(1)),
@@ -46,21 +29,20 @@ function Lab({ uid }: { uid: string }) {
     } catch (e) {
       if (id === seq.current) {
         fail(message(e));
-        if (message(e).includes("membership")) update(undefined);
       }
     }
   }, []);
   useEffect(() => {
     refresh();
     const channel = cloud
-      .channel("lab-" + uid)
+      .channel("demo-" + persona)
       .on(
         "postgres_changes",
         {
           event: "*",
           schema: "public",
-          table: "f3_changes",
-          filter: "uid=eq." + uid,
+          table: "f3_demo_changes",
+          filter: "lab=eq." + lab,
         },
         refresh,
       )
@@ -84,7 +66,7 @@ function Lab({ uid }: { uid: string }) {
       window.removeEventListener("online", refresh);
       cloud.removeChannel(channel);
     };
-  }, [uid, refresh]);
+  }, [refresh]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => notify(""), 7000);
@@ -101,10 +83,6 @@ function Lab({ uid }: { uid: string }) {
     tech = db?.user.role === "technician",
     plans = ["plans", "plan", "revise", "draft"].includes(mode);
   const t = db?.tasks.find((x) => x.id === id);
-  const logout = async () => {
-    const { error } = await cloud.auth.signOut({ scope: "local" });
-    if (error) fail(error.message);
-  };
   useEffect(() => {
     document.documentElement.classList.toggle(
       "mobile-ui",
@@ -113,7 +91,7 @@ function Lab({ uid }: { uid: string }) {
     return () => document.documentElement.classList.remove("mobile-ui");
   }, [tech]);
   if (db && (tech || client === "phone"))
-    return <Handset {...{ db, live, err, refresh, logout, path, go }} />;
+    return <Handset {...{ db, live, err, refresh, path, go }} />;
   function page(s: Snapshot) {
     const props = { db: s, go };
     if (s.user.role === "integration") return <Bridge {...props} />;
@@ -131,32 +109,47 @@ function Lab({ uid }: { uid: string }) {
     <>
       <header>
         <div className="bar">
-          <Brand />
-          {mgr && (
-            <nav>
-              <button aria-current={!plans} onClick={() => go("")}>
-                Task queue
-              </button>
-              <button aria-current={plans} onClick={() => go("plans")}>
-                Plans
-              </button>
-            </nav>
-          )}
+          <div className="brand">
+            <img alt="" src="./mark.svg" />
+            Labwork<span>Demo lab</span>
+          </div>
+          <nav>
+            {mgr ? (
+              <>
+                <button aria-current={!plans} onClick={() => go("")}>
+                  Task queue
+                </button>
+                <button aria-current={plans} onClick={() => go("plans")}>
+                  Plans
+                </button>
+                <button onClick={() => changeView("events")}>Events</button>
+              </>
+            ) : (
+              <button onClick={() => changeView("desktop")}>Task queue</button>
+            )}
+          </nav>
           <div className="profile">
             {db && (
               <div>
-                <strong>{db.user.name}</strong>
+                {mgr ? (
+                  <select
+                    aria-label="Demo manager"
+                    value={persona.slice(-1)}
+                    onChange={(e) => changeView("desktop", e.target.value)}
+                  >
+                    <option value="1">
+                      {lab === "QA" ? "QA Manager A" : "Nadia Tan"}
+                    </option>
+                    <option value="2">
+                      {lab === "QA" ? "QA Manager B" : "H. Wong"}
+                    </option>
+                  </select>
+                ) : (
+                  <strong>{db.user.name}</strong>
+                )}
                 <span>{mgr ? "Lab manager" : "Integration"}</span>
               </div>
             )}
-            <button
-              aria-label="Sign out"
-              title="Sign out"
-              className="icon"
-              onClick={logout}
-            >
-              <LogOut />
-            </button>
           </div>
         </div>
       </header>
@@ -195,7 +188,9 @@ function Lab({ uid }: { uid: string }) {
             </footer>
           </>
         ) : (
-          !err && <p>Loading lab records…</p>
+          !err && (
+            <p>Loading {client === "phone" ? "work orders" : "lab records"}…</p>
+          )
         )}
       </main>
     </>

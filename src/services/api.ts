@@ -1,20 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
-import { client } from "../device";
-// Keep each pane and each new browser tab independent, including Auth broadcasts.
-// Reloading the same tab restores its session. Server permissions still come from staff.
-const pane =
-  client === "phone" ? "phone" : client === "desktop" ? "desktop" : "direct";
-const slot = "kqc7017-" + pane;
-const instance = sessionStorage.getItem(slot) || crypto.randomUUID();
-sessionStorage.setItem(slot, instance);
+import { persona } from "../device";
 export const cloud = createClient(
   import.meta.env.VITE_SUPABASE_URL,
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
   {
     auth: {
       detectSessionInUrl: false,
-      storage: sessionStorage,
-      storageKey: slot + "-" + instance,
+      persistSession: false,
+      autoRefreshToken: false,
     },
   },
 );
@@ -22,7 +15,11 @@ export async function rpc<T>(
   action: string,
   payload: unknown = {},
 ): Promise<T> {
-  const { data, error } = await cloud.rpc("f3_api", { action, payload });
+  const { data, error } = await cloud.rpc("f3_demo_api", {
+    persona,
+    action,
+    payload,
+  });
   if (error) throw Error(error.message);
   return data;
 }

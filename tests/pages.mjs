@@ -1,5 +1,5 @@
 import { chromium } from "playwright";
-import { accounts } from "../scripts/client.mjs";
+
 import fs from "node:fs";
 import assert from "node:assert/strict";
 
@@ -49,35 +49,38 @@ async function enter(id, mobile = false) {
     if (r.url().includes("/assets/index-") && r.url().endsWith(".js"))
       console.log("bundle", r.url().split("/").pop());
   });
-  await page.goto(mobile ? url : url + "?client=desktop", {
-    waitUntil: "domcontentloaded",
-  });
-  await signIn(page, id, mobile);
+  const link = new URL(url);
+  if (!mobile)
+    link.searchParams.set("client", id.endsWith("FX") ? "events" : "desktop");
+  if (id.startsWith("Q")) link.searchParams.set("lab", "QA");
+  if (id.endsWith("2")) link.searchParams.set("person", "2");
+  await page.goto(link.href, { waitUntil: "domcontentloaded" });
+  await ready(page, mobile);
   return page;
 }
-async function signIn(page, id, mobile = false) {
-  await page.getByRole("button", { name: "Sign in" }).waitFor();
-  if (id === "M1" && typeof page.screenshot === "function")
-    await snap(page, "login");
-  await page.locator("[name=email]").fill(accounts[id].email);
-  await page.locator("[name=password]").fill(accounts[id].password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+async function ready(page, mobile = false) {
   await page
     .getByText(mobile ? "Live" : "Live updates", { exact: true })
     .waitFor();
+  assert.equal(
+    await page.locator("input[type=email],input[type=password]").count(),
+    0,
+  );
 }
-
 async function pair(manager, technician) {
   const stage = await browser.newPage({
     viewport: { width: 1600, height: 960 },
   });
   stage.on("pageerror", (e) => errors.push(e.message));
   stage.setDefaultTimeout(20000);
-  await stage.goto(url);
+  const link = new URL(url);
+  if (manager.startsWith("Q")) link.searchParams.set("lab", "QA");
+  if (manager.endsWith("2")) link.searchParams.set("desktop", "2");
+  if (technician.endsWith("2")) link.searchParams.set("phone", "2");
+  await stage.goto(link.href);
   const web = stage.frameLocator("#desktop"),
     phone = stage.frameLocator("#phone");
-  await signIn(web, manager);
-  await signIn(phone, technician, true);
+  await Promise.all([ready(web), ready(phone, true)]);
   await web.getByRole("heading", { name: "Task queue" }).waitFor();
   await phone.getByRole("heading", { name: "My work" }).waitFor();
   return { stage, web, phone };

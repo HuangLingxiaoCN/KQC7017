@@ -1,7 +1,7 @@
 import { pair, snap, errors, browser } from "./pages.mjs";
 import assert from "node:assert/strict";
 try {
-  const { stage, web, phone } = await pair("M1", "T2");
+  const { stage, web, phone } = await pair("M1", "T1");
   const button = (p, name) => p.getByRole("button", { name, exact: true });
   await snap(stage, "dual");
   await phone.locator(".ticket").filter({ hasText: "WO-000" }).click();
@@ -37,16 +37,23 @@ try {
   await stage.locator("#exit").click();
   await button(stage, "Full screen").waitFor();
   await button(phone, "Profile").click();
-  await button(phone, "Sign out").click();
-  await button(phone, "Sign in").waitFor();
+  await phone.getByLabel("Demo technician").selectOption("2");
+  await phone
+    .getByText(/S. Raj/)
+    .first()
+    .waitFor();
   await web.getByRole("heading", { name: "Task queue" }).waitFor();
-  await button(web, "New plan").click();
-  await web.getByRole("heading", { name: "Maintenance plan" }).waitFor();
-  await button(web, "Sign out").click();
-  await button(web, "Sign in").waitFor();
+  await web.getByLabel("Demo manager").selectOption("2");
+  await web.getByRole("heading", { name: "Task queue" }).waitFor();
+  await button(web, "Events").click();
+  await web.getByRole("heading", { name: "External events" }).waitFor();
+  await button(web, "Task queue").click();
+  await web.getByRole("heading", { name: "Task queue" }).waitFor();
+  assert.equal(await web.getByLabel("Demo manager").inputValue(), "2");
+  assert.equal(await phone.locator("input[type=password]").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS parallel sessions, three display modes, navigation, reload and isolated sign-out",
+    "PASS direct access, three modes, reload, independent personas and events",
   );
 } finally {
   await browser.close();

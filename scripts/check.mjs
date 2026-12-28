@@ -29,3 +29,26 @@ console.log(
   "Site and bundle available. Anonymous cloud read rejected:",
   api.status,
 );
+for (const [persona, role] of [
+  ["M1", "manager"],
+  ["T1", "technician"],
+]) {
+  const demo = await request(
+    cfg.VITE_SUPABASE_URL + "/rest/v1/rpc/f3_demo_api",
+    {
+      method: "POST",
+      headers: {
+        apikey: cfg.VITE_SUPABASE_PUBLISHABLE_KEY,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ persona, action: "dashboard" }),
+    },
+  );
+  assert.equal(demo.status, 200);
+  const state = await demo.json();
+  assert.equal(state.user.role, role);
+  assert.equal(state.user.id, persona);
+  if (persona === "T1")
+    assert(state.orders.every((order) => order.technician === persona));
+  console.log("Public demo opened:", role);
+}

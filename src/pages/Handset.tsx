@@ -9,7 +9,6 @@ import {
   Clock3,
   ShieldAlert,
   Inbox,
-  LogOut,
   RefreshCw,
   Activity,
   CheckCircle2,
@@ -20,6 +19,7 @@ import {
 } from "lucide-react";
 import { fmt, type Snapshot, type Order } from "../services/api";
 import { Badge } from "./Queue";
+import { changeView, lab, persona } from "../device";
 import { Work } from "./Work";
 
 export function Handset({
@@ -27,7 +27,6 @@ export function Handset({
   live,
   refresh,
   err,
-  logout,
   path,
   go,
 }: {
@@ -37,7 +36,6 @@ export function Handset({
   live: boolean;
   refresh: () => void;
   err: string;
-  logout: () => void;
 }) {
   const [tab, choose] = useState("My work"),
     [closed, archive] = useState(false);
@@ -79,16 +77,6 @@ export function Handset({
     return () => clearTimeout(timer);
   }, [notice]);
   const status = err ? "Offline" : live ? "Live" : "Syncing";
-  if (!tech)
-    return (
-      <main className="workspace">
-        <section className="panel">
-          <h2>Technician sign-in</h2>
-          <p>Sign out and use a technician account on this phone.</p>
-          <button onClick={logout}>Sign out</button>
-        </section>
-      </main>
-    );
   const shown = db.orders.filter((o) => !!o.ended_at === closed);
   function row(o: Order) {
     const t = db.tasks.find((t) => t.id === o.task_id)!;
@@ -287,10 +275,20 @@ export function Handset({
                   <RefreshCw />
                   Refresh
                 </button>{" "}
-                <button onClick={logout}>
-                  <LogOut />
-                  Sign out
-                </button>
+                <label>
+                  Demo technician
+                  <select
+                    value={persona.slice(-1)}
+                    onChange={(e) => changeView("phone", e.target.value)}
+                  >
+                    <option value="1">
+                      {lab === "QA" ? "QA Technician A" : "A. Lim"}
+                    </option>
+                    <option value="2">
+                      {lab === "QA" ? "QA Technician B" : "S. Raj"}
+                    </option>
+                  </select>
+                </label>
               </section>
             )}
           </>

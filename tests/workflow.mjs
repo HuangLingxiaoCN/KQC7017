@@ -1,5 +1,5 @@
 import { browser, enter, errors, snap, pair } from "./pages.mjs";
-import { login } from "../scripts/client.mjs";
+import { demo } from "./demo.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
@@ -9,8 +9,8 @@ try {
     enter("QM2"),
     enter("QFX"),
   ]);
-  const fx = await login("QFX");
-  const qa = await (await login("QM1"))(),
+  const fx = demo("QFX");
+  const qa = await demo("QM1")(),
     tag = Date.now().toString(36);
   const busy = new Set(
     qa.orders

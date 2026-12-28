@@ -77,6 +77,9 @@ layout();
 
 for (const device of ["desktop", "phone"]) {
   const url = new URL(location.pathname, location.origin);
+  const options = new URLSearchParams(location.search);
+  if (options.get("lab") === "QA") url.searchParams.set("lab", "QA");
+  if (options.get(device) === "2") url.searchParams.set("person", "2");
   url.searchParams.set("client", device);
   ($(device) as HTMLIFrameElement).src = url.href;
 }

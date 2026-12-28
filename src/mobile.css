@@ -8,14 +8,8 @@ html.mobile-ui {
   body {
     background: #f1f5f7;
   }
-  .login section {
-    padding-top: 10px;
-  }
-  .login article {
-    padding-top: 30px;
-  }
-  .login form input {
-    font-size: 16px;
+  .panel label {
+    margin-top: 20px;
   }
   .apphead {
     position: sticky;

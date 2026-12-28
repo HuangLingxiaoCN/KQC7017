@@ -29,7 +29,7 @@
 body {
   min-width: 300px;
 }
-svg:not(.scope) {
+svg {
   width: 18px;
   height: 18px;
   vertical-align: middle;
@@ -175,100 +175,6 @@ small {
   padding-left: 14px;
   margin-left: 6px;
 }
-.login {
-  min-height: 100svh;
-  display: grid;
-  grid-template-columns: 1.05fr 1fr;
-  background: white;
-}
-.login section {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: clamp(32px, 5vw, 88px);
-  background: var(--navy);
-  color: white;
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-}
-.login section:before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(#a5eff514 1px, transparent 1px),
-    linear-gradient(90deg, #a5eff514 1px, transparent 1px);
-  background-size: 32px 32px;
-  mask-image: linear-gradient(170deg, transparent 28%, #000 85%);
-  z-index: -1;
-}
-.login .intro {
-  margin: 50px 0 36px;
-}
-.intro small {
-  color: var(--mint);
-}
-.intro h1 {
-  color: white;
-  font-size: clamp(32px, 3.8vw, 65px);
-}
-.intro p {
-  color: #c4d7e2;
-  font-size: 18px;
-  max-width: 420px;
-}
-.scope {
-  width: 90%;
-  display: block;
-  margin: 9% auto 0;
-  max-width: 510px;
-  filter: drop-shadow(0 20px 15px #061e2c77);
-}
-.login footer {
-  color: #bbd0df;
-  margin: 0;
-}
-.login article {
-  display: grid;
-  place-items: center;
-  padding: 36px;
-}
-.login form {
-  width: 100%;
-  max-width: 390px;
-}
-.login form > p:first-of-type {
-  font-size: 17px;
-  margin-bottom: 32px;
-}
-.login input,
-.login .primary {
-  min-height: 50px;
-}
-.login .primary {
-  width: 100%;
-  margin-top: 28px;
-  font-size: 16px;
-}
-.pass {
-  position: relative;
-}
-.pass button {
-  position: absolute;
-  right: 10px;
-  top: 17px;
-  color: var(--muted);
-}
-.pass input {
-  padding-right: 50px;
-}
-.fine {
-  font-size: 14px;
-  margin-top: 25px;
-  padding-top: 20px;
-  border-top: 1px solid var(--line);
-}
 header {
   background: var(--navy);
   color: white;
@@ -293,7 +199,7 @@ footer {
 }
 .bar {
   min-height: 76px;
-  gap: 5vw;
+  gap: 3vw;
 }
 .profile {
   margin-left: auto;
@@ -305,7 +211,20 @@ footer {
   color: #bfced9;
   font-size: 12px;
 }
-.profile button,
+.profile select {
+  width: auto;
+  background: var(--navy);
+  color: white;
+  font: inherit;
+  font-weight: 650;
+  padding: 3px;
+  border: none;
+  cursor: pointer;
+}
+.profile span {
+  padding-right: 18px;
+}
+
 nav button {
   color: #cee0e9;
 }
@@ -636,36 +555,6 @@ button.back {
   }
 }
 @media (max-width: 800px) {
-  .login {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-  }
-  .login section {
-    padding: 25px 7%;
-  }
-  .intro p,
-  .intro small,
-  .login footer {
-    display: none;
-  }
-  .login .intro {
-    margin: 24px 0 0;
-  }
-  .scope {
-    position: absolute;
-    width: 26%;
-    right: 5%;
-    bottom: 10%;
-    margin: 0;
-    max-width: 150px;
-  }
-  .intro h1 {
-    font-size: 6vw;
-  }
-  .login article {
-    padding: 42px 7%;
-    align-items: start;
-  }
   .bar {
     flex-wrap: wrap;
     gap: 0;

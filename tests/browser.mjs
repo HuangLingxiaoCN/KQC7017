@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import Papa from "papaparse";
-import { login } from "../scripts/client.mjs";
+import { demo } from "./demo.mjs";
 import {
   browser,
   enter,
@@ -54,12 +54,11 @@ try {
   await manager.getByText("Preview booking").click();
   await manager.getByText("Confirm assignment").waitFor();
   await snap(manager, "booking");
-  await manager.getByRole("button", { name: "Sign out" }).click();
-  await manager.getByRole("button", { name: "Sign in" }).waitFor();
+  await manager.goto(url + "?client=desktop");
   await manager.reload();
-  await manager.getByRole("button", { name: "Sign in" }).waitFor();
-  ok("QA01", "Signed out of manager account and reloaded at sign-in.");
-  const mobile = await enter("T2", true);
+  await manager.getByRole("heading", { name: "Task queue" }).waitFor();
+  ok("QA01", "No sign-in. Reload opened manager queue directly.");
+  const mobile = await enter("T1", true);
   await mobile.locator(".ticket").filter({ hasText: "WO-000" }).click();
   await mobile.getByText("Work order WO-000").waitFor();
   await snap(mobile, "phone");
@@ -72,8 +71,8 @@ try {
     "Phone could open own WO-000 after reload, denied T-014 direct link.",
   );
   const phone = await enter("QT1", true);
-  const fx = await login("QFX"),
-    a = await login("QM1");
+  const fx = demo("QFX"),
+    a = demo("QM1");
   const d = await a(),
     now = Date.now(),
     key = now.toString(36);
@@ -135,7 +134,7 @@ try {
   await phone.setViewportSize({ width: 320, height: 690 });
   await snap(phone, "narrow");
   await manager.setViewportSize({ width: 390, height: 844 });
-  await snap(manager, "login-mobile");
+  await snap(manager, "queue-mobile");
   ok(
     "QA14",
     "1440 px desktop and 390/320 px emulated widths. " +

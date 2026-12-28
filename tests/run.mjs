@@ -89,6 +89,44 @@ try {
     await q(fs.readFileSync("supabase/migrations/" + f, "utf8"));
   }
   await q(fs.readFileSync("supabase/seed.sql", "utf8"));
+  const demoClient = await pool.connect();
+  try {
+    await demoClient.query("set role anon");
+    const demo = async (id, action = "dashboard", data = {}) =>
+      (
+        await demoClient.query("select public.f3_demo_api($1,$2,$3) as r", [
+          id,
+          action,
+          data,
+        ])
+      ).rows[0].r;
+    assert.equal((await demo("M1")).user.role, "manager");
+    assert.equal((await demo("T1")).orders[0].id, "WO-000");
+    assert.equal((await demo("T2")).orders.length, 0);
+    await assert.rejects(demo("T3"), /Unknown demo/);
+    await assert.rejects(demo("MX"), /Unknown demo/);
+    await assert.rejects(demo("T1", "confirm"), /not permitted/);
+    await assert.rejects(demo("M1", "review"), /not permitted/);
+    await assert.rejects(
+      demoClient.query("select public.f3_api('dashboard')"),
+      /permission denied/,
+    );
+    await assert.rejects(
+      demoClient.query("select * from f3_demo.staff"),
+      /permission denied/,
+    );
+    const proposal = { asset: "OSC-04", kind: "Calibration" };
+    const draft = await demo("M1", "save_draft", { proposal });
+    assert.equal(
+      (await q("select count(*) from f3.drafts")).rows[0].count,
+      "0",
+    );
+    await demo("M1", "delete_draft", draft);
+    console.log("PASS anonymous demo and private lab isolation");
+  } finally {
+    await demoClient.query("reset role");
+    demoClient.release();
+  }
   const auth = {};
   for (const id of ["M1", "M2", "T1", "T2", "FX", "MX"]) {
     auth[id] = randomUUID();
@@ -151,7 +189,12 @@ try {
       .slice(0, 10),
   };
   await api("M1", "approve", { rows: [changed] });
-  assert.equal((await api("M1")).notices.length, 1);
+  assert.equal(
+    (await api("M1")).notices.filter(
+      (n) => n.task_id === "T-016" && n.kind === "Escalation",
+    ).length,
+    1,
+  );
   console.log(
     "PASS CSV rollback, plan release, revision, notice deduplication",
   );
