@@ -1,0 +1,22 @@
+name: Assessment availability
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "32 1 * * 1,4"
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check assessment period
+        id: window
+        run: echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.window.outputs.date <= 20270228
+        with:
+          persist-credentials: false
+      - name: Check deployment and anonymous access boundary
+        if: steps.window.outputs.date <= 20270228
+        run: node scripts/check.mjs
