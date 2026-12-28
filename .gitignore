@@ -12,3 +12,4 @@ playwright-report/
 __pycache__/
 tmp/
 .DS_Store
+!.env.production
