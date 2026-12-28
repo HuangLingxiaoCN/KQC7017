@@ -1,6 +1,6 @@
 {
   "name": "kqc7017-lab-maintenance",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,6 +13,8 @@
     "local": "npm run build && npm start",
     "test": "npm run build && node tests/run.mjs",
     "test:live": "node tests/live.mjs",
+    "test:dual": "node tests/dual.mjs",
+    "test:local": "npm run build && node tests/local.mjs dual browser workflow",
     "test:web": "node tests/browser.mjs",
     "test:workflow": "node tests/workflow.mjs",
     "test:cron": "node tests/scheduler.mjs",

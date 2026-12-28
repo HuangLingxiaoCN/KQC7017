@@ -1,8 +1,8 @@
 import { chromium } from "playwright";
-import { login, accounts } from "../scripts/client.mjs";
+import { accounts } from "../scripts/client.mjs";
 import fs from "node:fs";
 import assert from "node:assert/strict";
-import Papa from "papaparse";
+
 const url = process.env.F3_URL || "https://huanglingxiaocn.github.io/KQC7017/";
 if (
   ![
@@ -49,15 +49,37 @@ async function enter(id, mobile = false) {
     if (r.url().includes("/assets/index-") && r.url().endsWith(".js"))
       console.log("bundle", r.url().split("/").pop());
   });
-  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await page.goto(mobile ? url : url + "?client=desktop", {
+    waitUntil: "domcontentloaded",
+  });
+  await signIn(page, id, mobile);
+  return page;
+}
+async function signIn(page, id, mobile = false) {
   await page.getByRole("button", { name: "Sign in" }).waitFor();
-  if (id === "M1") await snap(page, "login");
+  if (id === "M1" && typeof page.screenshot === "function")
+    await snap(page, "login");
   await page.locator("[name=email]").fill(accounts[id].email);
   await page.locator("[name=password]").fill(accounts[id].password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.locator("header strong").waitFor();
-  await page.getByText("Live updates", { exact: true }).waitFor();
-  return page;
+  await page
+    .getByText(mobile ? "Live" : "Live updates", { exact: true })
+    .waitFor();
 }
 
-export { browser, enter, errors, notes, ok, snap, url, folder };
+async function pair(manager, technician) {
+  const stage = await browser.newPage({
+    viewport: { width: 1600, height: 960 },
+  });
+  stage.on("pageerror", (e) => errors.push(e.message));
+  stage.setDefaultTimeout(20000);
+  await stage.goto(url);
+  const web = stage.frameLocator("#desktop"),
+    phone = stage.frameLocator("#phone");
+  await signIn(web, manager);
+  await signIn(phone, technician, true);
+  await web.getByRole("heading", { name: "Task queue" }).waitFor();
+  await phone.getByRole("heading", { name: "My work" }).waitFor();
+  return { stage, web, phone };
+}
+export { browser, enter, errors, notes, ok, snap, url, folder, pair };

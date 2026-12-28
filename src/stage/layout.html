@@ -1,0 +1,77 @@
+<div id="stage">
+  <div id="strip">
+    <strong><img src="./mark.svg" alt="" />Labwork</strong
+    ><span>Device demo</span>
+    <nav aria-label="Display mode">
+      <button data-view="both">
+        <svg viewBox="0 0 24 24">
+          <rect x="2" y="4" width="13" height="13" rx="2" />
+          <path d="M5 20h7m-3-3v3" />
+          <rect x="17" y="8" width="5" height="12" rx="1" /></svg
+        >Side by side
+      </button>
+      <button data-view="phone">
+        <svg viewBox="0 0 24 24">
+          <rect x="6" y="2" width="12" height="20" rx="3" />
+          <path d="M11 19h2" /></svg
+        >Phone
+      </button>
+      <button data-view="desktop">
+        <svg viewBox="0 0 24 24">
+          <rect x="2" y="4" width="20" height="13" rx="2" />
+          <path d="M8 21h8m-4-4v4" /></svg
+        >Desktop
+      </button>
+    </nav>
+    <button
+      id="full"
+      aria-label="Full screen"
+      title="Full screen · Esc to exit"
+    >
+      <svg viewBox="0 0 24 24">
+        <path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5" />
+      </svg>
+    </button>
+  </div>
+  <div id="desk">
+    <iframe id="desktop" title="Laboratory manager" name="desktop"></iframe>
+    <div id="handset">
+      <i></i>
+      <div id="glass">
+        <div id="system" aria-hidden="true">
+          <time id="clock"></time><span id="island"></span>
+          <svg viewBox="0 0 76 16" width="77" height="16" fill="currentColor">
+            <rect y="9" width="3.5" height="5" rx=".8" />
+            <rect x="5" y="7" width="3.5" height="7" rx=".8" />
+            <rect x="10" y="4" width="3.5" height="10" rx=".8" />
+            <rect x="15" y="1" width="3.5" height="13" rx=".8" />
+            <path
+              d="M24 5Q33 -3 42 5L40 7Q33 1 26 7ZM27 8Q33 3 39 8L37 10Q33 7 29 10ZM30 11Q33 8 36 11L33 14Z"
+            />
+            <rect
+              x="48"
+              y="2"
+              width="24"
+              height="12"
+              rx="3"
+              fill="none"
+              stroke="currentColor"
+              opacity=".7"
+            />
+            <rect x="50" y="4" width="19" height="8" rx="1.5" />
+            <rect x="73" y="6" width="2" height="4" rx="1" />
+          </svg>
+        </div>
+        <iframe
+          id="phone"
+          name="phone"
+          title="Technician"
+          width="390"
+          height="770"
+        ></iframe>
+        <button id="home" aria-label="Return to My work"></button>
+      </div>
+    </div>
+  </div>
+  <button id="exit">Exit full screen</button>
+</div>

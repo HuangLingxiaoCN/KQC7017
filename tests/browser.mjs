@@ -60,7 +60,7 @@ try {
   await manager.getByRole("button", { name: "Sign in" }).waitFor();
   ok("QA01", "Signed out of manager account and reloaded at sign-in.");
   const mobile = await enter("T2", true);
-  await mobile.getByText("View work order").first().click();
+  await mobile.locator(".ticket").filter({ hasText: "WO-000" }).click();
   await mobile.getByText("Work order WO-000").waitFor();
   await snap(mobile, "phone");
   await mobile.reload();
@@ -86,7 +86,22 @@ try {
       priority: "High",
       target,
     });
-  const day = 400 + Math.floor(Math.random() * 300);
+  const busy = new Set(
+    d.orders
+      .filter((w) => !w.ended_at && w.technician === "QT1")
+      .map((w) =>
+        new Date(Date.parse(w.start_at) + 8 * 3600000)
+          .toISOString()
+          .slice(0, 10),
+      ),
+  );
+  let day = 3;
+  while (
+    busy.has(
+      new Date(Date.parse(d.today) + 86400000 * day).toISOString().slice(0, 10),
+    )
+  )
+    day++;
   const dt = (h) =>
     new Date(Date.parse(d.today) + 86400000 * day + h * 3600000).toISOString();
   async function book(id) {

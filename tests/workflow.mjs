@@ -1,23 +1,33 @@
-import { browser, enter, errors, snap } from "./pages.mjs";
+import { browser, enter, errors, snap, pair } from "./pages.mjs";
 import { login } from "../scripts/client.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 try {
-  const [a, b, tech, bridge] = await Promise.all([
-    enter("QM1"),
+  const [{ stage, web: a, phone: tech }, b, bridge] = await Promise.all([
+    pair("QM1", "QT2"),
     enter("QM2"),
-    enter("QT2", true),
     enter("QFX"),
   ]);
   const fx = await login("QFX");
-  const today = (await fx()).today,
+  const qa = await (await login("QM1"))(),
     tag = Date.now().toString(36);
-  const day = new Date(
-    Date.parse(today) + 86400000 * (2 + Math.floor(Math.random() * 16)),
-  )
-    .toISOString()
-    .slice(0, 10);
+  const busy = new Set(
+    qa.orders
+      .filter((w) => !w.ended_at && w.technician === "QT2")
+      .map((w) =>
+        new Date(Date.parse(w.start_at) + 8 * 3600000)
+          .toISOString()
+          .slice(0, 10),
+      ),
+  );
+  let offset = 2;
+  const date = () =>
+    new Date(Date.parse(qa.today) + 86400000 * offset)
+      .toISOString()
+      .slice(0, 10);
+  while (busy.has(date())) offset++;
+  const day = date();
   const create = async (suffix) =>
     (
       await fx("fault", {
@@ -49,7 +59,11 @@ try {
   const winner = [a, b][win],
     loser = [b, a][win];
   await loser.getByText(/Slot unavailable/).waitFor();
-  await snap(loser, "conflict");
+  if (loser === b) await snap(b, "conflict");
+  else
+    await stage
+      .locator("#desktop")
+      .screenshot({ path: "test-results/conflict.png" });
   const order = async (p) =>
     (
       await p
@@ -61,8 +75,19 @@ try {
       .split(" ")
       .pop();
   const first = await order(winner);
-  await tech.getByText(first, { exact: true }).waitFor();
-  await button(tech, "View work order").first().click();
+  const openIncoming = async (id) => {
+    const notice = tech.locator(".incoming button").filter({ hasText: id });
+    await notice.waitFor({ timeout: 8500 });
+    await snap(stage, id === first ? "dual-incoming" : "dual-rework");
+    await notice.click();
+    await tech.getByRole("heading", { name: "Work order " + id }).waitFor();
+  };
+  if (winner === b) {
+    await button(a, "Task queue").click();
+    await button(a, targets[win]).click();
+  }
+  await openIncoming(first);
+  await a.getByRole("heading", { name: "Work order " + first }).waitFor();
   async function review(id, kind) {
     const form = bridge.locator("form").last();
     await form.locator("select[name=order]").selectOption(id);
@@ -92,6 +117,7 @@ try {
     .waitFor();
   const second = await order(winner);
   assert.notEqual(first, second);
+  await openIncoming(second);
   await review(second, "Passed");
   await tech
     .locator(".badge:visible")
@@ -105,14 +131,34 @@ try {
     .getByText(/Calibration overdue/)
     .first()
     .waitFor({ state: "attached" });
-  await snap(winner, "complete");
-  await snap(tech, "complete-phone");
+  await a.locator(".badge:visible").filter({ hasText: "Completed" }).waitFor();
+  await a.getByRole("heading", { name: "Work order " + second }).waitFor();
+  await tech
+    .getByText(/Calibration overdue/)
+    .first()
+    .waitFor();
+  await snap(stage, "dual-complete");
+  await button(tech, "Back").click();
+  await tech.getByRole("button", { name: /History/ }).click();
+  for (const [id, label] of [
+    [first, "Returned"],
+    [second, "Completed"],
+  ]) {
+    await tech
+      .locator(".ticket")
+      .filter({ hasText: id })
+      .filter({ hasText: label })
+      .waitFor();
+  }
+  await snap(stage, "dual-history");
   assert.deepEqual(errors, []);
   const record = {
     day,
     first,
     second,
     task: targets[win],
+    losingTask: targets[1 - win],
+    paired: true,
     at: new Date(),
     conflict: true,
     completed: true,

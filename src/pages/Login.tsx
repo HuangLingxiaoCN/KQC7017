@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { client } from "../device";
 import { cloud, message } from "../services/api";
 export function Brand() {
   return (
@@ -142,7 +143,13 @@ export function Login() {
           }}
         >
           <h1>Sign in</h1>
-          <p>Use your assigned laboratory account.</p>
+          <p>
+            {client === "phone"
+              ? "Use your technician account."
+              : client === "desktop"
+                ? "Use your manager or integration account."
+                : "Use your assigned laboratory account."}
+          </p>
           <label>
             Email address
             <input
