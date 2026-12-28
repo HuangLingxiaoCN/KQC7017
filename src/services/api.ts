@@ -45,6 +45,7 @@ export type Proposal = {
   months: string;
   lead: string;
   replaces?: string;
+  revision?: number;
 };
 export type Plan = {
   id: string;
@@ -57,6 +58,7 @@ export type Plan = {
   next_due: string;
   active_to: string | null;
   deleted_at: string | null;
+  revision: number;
 };
 export type Task = {
   id: string;
@@ -64,7 +66,8 @@ export type Task = {
   kind: string;
   asset_name: string;
   fault_id: string;
-  plan_id: string;
+  plan_id: string | null;
+  original_plan_id: string | null;
   state: string;
   category: string;
   priority: string;

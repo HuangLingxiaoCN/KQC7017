@@ -20,6 +20,14 @@ Open [Side by side](https://huanglingxiaocn.github.io/KQC7017/#both) on a comput
 
 To check current sandbox records in the Supabase Table Editor, select the `f3_demo` schema. The earlier `f3` tables are separate. The demo has its own work order numbers and task history.
 
+## Plans and task queue in v1.3.0
+
+Use **Active** to edit a plan. Approval updates its schedule under the same ID and keeps existing task deadlines. Delete moves the plan to **History** and stops new releases. Restore resumes scheduling if there is no conflict. **Delete permanently** removes the plan after confirmation. Existing work orders remain linked to their tasks, which retain the original plan number.
+
+Each list remembers its own page size of 5, 10 or 20. CSV export includes every task matching the current filters. Use **Events** to open the integration desk and return to **Plans** or **Task queue** with the same manager selected.
+
+For an isolated preview, run `npm run plans:local` and open [local plans](http://127.0.0.1:4189/?client=desktop#plans). This uses temporary PostgreSQL data that resets on restart. While it runs, use `node tests/plans-ui.mjs` and `node tests/pagination.mjs` in another terminal.
+
 ## Run the client
 
 Use Node.js 22.14 or newer (24 in CI). The default build points to the deployed teaching database. Use a separate project for experiments. No API secrets are required to build.

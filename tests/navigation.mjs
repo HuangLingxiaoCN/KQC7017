@@ -147,7 +147,7 @@ try {
   const snapshot = await qa();
   const old = snapshot.plans.find((p) => !p.active_to);
   assert(old);
-  const revised = { ...old, id: "PLAN-NEW", months: 9 };
+  const revised = { ...old, revision: old.revision + 1, months: 9 };
   let approved = false;
   await page.route(endpoint, async (route) => {
     const req = route.request();
@@ -157,9 +157,12 @@ try {
     }
     if (approved && matches("dashboard")(req)) {
       await delay(400);
-      old.active_to = snapshot.today;
+
       return route.fulfill({
-        json: { ...snapshot, plans: [revised, ...snapshot.plans] },
+        json: {
+          ...snapshot,
+          plans: snapshot.plans.map((p) => (p.id === old.id ? revised : p)),
+        },
       });
     }
     await route.continue();
@@ -176,16 +179,21 @@ try {
   assert.equal(hash(), "#revise/" + old.id);
   assert(await button("Approve").isDisabled());
   await page.waitForURL("**#plans");
-  await page.getByText(/Approved PLAN-NEW/).waitFor();
-  assert.match(
-    await page.locator(".list").filter({ hasText: old.id }).innerText(),
-    /Superseded/,
+  await page
+    .getByText("Updated " + old.id + " · next due " + revised.next_due)
+    .waitFor();
+  assert.equal(
+    await page
+      .locator(".list")
+      .filter({ hasText: old.id + " ·" })
+      .count(),
+    1,
   );
   assert.match(
     await page.locator(".list").filter({ hasText: revised.id }).innerText(),
     /Every 9 months/,
   );
-  console.log("PASS delayed approval, superseded plan and current revision");
+  console.log("PASS delayed approval, in-place plan update");
   checkClean();
 } finally {
   await browser.close();

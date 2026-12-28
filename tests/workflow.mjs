@@ -1,3 +1,4 @@
+import { findTask } from "./find-task.mjs";
 import {
   browser,
   enter,
@@ -75,6 +76,7 @@ try {
     ).id;
   const targets = await Promise.all([create("a"), create("b")]);
   async function preview(page, id, rework = false) {
+    await findTask(page, id);
     const row = page.getByRole("row").filter({ hasText: id });
     await button(row, rework ? "Reassign" : "Assign").click();
     await page.locator(".split select").selectOption("QT2");
@@ -128,7 +130,7 @@ try {
   };
   if (winner === b) {
     await button(a, "Task queue").click();
-    await button(a, targets[win]).click();
+    await (await findTask(a, targets[win])).click();
   }
   await openIncoming(first);
   await a.getByRole("heading", { name: "Work order " + first }).waitFor();

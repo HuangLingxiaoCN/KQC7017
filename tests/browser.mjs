@@ -1,3 +1,4 @@
+import { findTask } from "./find-task.mjs";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import Papa from "papaparse";
@@ -28,11 +29,14 @@ try {
       !snapshot.orders.some((o) => o.task_id === t.id && o.technician === "T1"),
   );
   assert(free && queued, "Need an unscheduled asset and an unassigned task");
-  await manager.getByText(queued.id, { exact: true }).first().waitFor();
+  await findTask(manager, queued.id);
   await snap(manager, "queue");
-  const filter = manager.locator(".filters select");
+  const filter = manager.getByRole("combobox", { name: "Status", exact: true });
   await filter.selectOption({ label: "Queued" });
-  const expected = await manager.locator("tbody tr").count();
+  const expected = Number.parseInt(
+    await manager.locator(".filters .count").innerText(),
+    10,
+  );
   const downloaded = manager.waitForEvent("download");
   await manager.getByText("Export CSV").click();
   const file = await downloaded;
@@ -41,7 +45,7 @@ try {
     header: true,
   }).data;
   assert(data.length === expected && data.every((d) => d.State === "Queued"));
-  ok("QA13", expected + " rows on screen and in downloaded CSV, all Queued.");
+  ok("QA13", expected + " filtered rows in downloaded CSV, all Queued.");
   await manager.getByText("New plan").click();
   await manager.locator("input[type=file]").setInputFiles({
     name: "invalid.csv",
@@ -69,6 +73,7 @@ try {
     "Browser caught row 3, release 8 Feb 2027, decline kept schedule unchanged.",
   );
   await manager.getByRole("button", { name: "Task queue" }).click();
+  await findTask(manager, queued.id);
   await manager
     .getByRole("row")
     .filter({ hasText: queued.id })

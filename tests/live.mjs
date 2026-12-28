@@ -63,6 +63,7 @@ const candidate = {
     ? new Date(Date.parse(prev.anchor) + 86400000).toISOString().slice(0, 10)
     : before.today,
   replaces: prev?.id,
+  revision: prev?.revision,
 };
 const approvals = await Promise.allSettled(
   [a, b].map((c) => c("approve", { rows: [candidate] })),
@@ -93,7 +94,15 @@ const [one, again, two, three] = await Promise.all([
 ]);
 assert.equal(one.id, again.id);
 ok("QA05", "Duplicate fault returned " + one.id + ". Overdue test " + three.id);
-const slotDay = 20 + Math.floor(Math.random() * 180);
+const busyDays = new Set(
+  before.orders
+    .filter((w) => w.technician === "QT1" && !w.ended_at)
+    .map((w) =>
+      new Date(Date.parse(w.start_at) + 8 * 3600000).toISOString().slice(0, 10),
+    ),
+);
+let slotDay = 20;
+while (busyDays.has(when(slotDay, 12).slice(0, 10))) slotDay++;
 const proposal = (task, offset = 0) => ({
   task,
   technician: "QT1",
@@ -187,6 +196,7 @@ fs.writeFileSync(
       at: new Date(),
       trace,
       overdue: three.id,
+      due: candidate.anchor,
       plan: approvals.find((x) => x.status === "fulfilled").value[0].id,
     },
     null,

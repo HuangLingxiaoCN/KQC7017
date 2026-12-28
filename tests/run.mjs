@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import pg from "pg";
 import { randomBytes, randomUUID } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawnSync, spawn } from "node:child_process";
 import { createServer } from "node:net";
 const { platform, arch } = process;
 const binary = {
@@ -38,7 +38,8 @@ const invoke = (exe, args) => {
   });
   if (r.status !== 0) throw Error(String(r.error || "") + r.stdout + r.stderr);
 };
-let started = false;
+let started = false,
+  child;
 const pool = new pg.Pool({
   host: "127.0.0.1",
   port,
@@ -59,27 +60,55 @@ try {
   fs.writeFileSync(file, password + "\n", { mode: 0o600 });
   invoke(binary.initdb, [
     "-D",
-    data,
+    "data",
     "--no-sync",
     "--locale=C",
     "--encoding=UTF8",
     "--auth=scram-sha-256",
-    "--pwfile=" + file,
+    "--pwfile=pw",
     "-U",
     "postgres",
   ]);
   fs.unlinkSync(file);
-  invoke(binary.pg_ctl, [
-    "-D",
-    data,
-    "-l",
-    path.join(dir, "server.log"),
-    "-o",
-    "-h 127.0.0.1 -p " + port,
-    "-w",
-    "start",
-  ]);
-  started = true;
+  if (platform === "win32") {
+    // Use relative paths on restricted Windows profiles and avoid a detached service.
+    child = spawn(
+      path.join(path.dirname(binary.pg_ctl), "postgres.exe"),
+      [
+        "-D",
+        "data",
+        "-h",
+        "127.0.0.1",
+        "-p",
+        String(port),
+        "-c",
+        "log_min_messages=fatal",
+      ],
+      { cwd: dir, windowsHide: true, stdio: "inherit" },
+    );
+    started = true;
+    for (let i = 0; i < 80; i++) {
+      try {
+        await pool.query("select 1");
+        break;
+      } catch (e) {
+        if (i === 79 || child.exitCode != null) throw e;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    }
+  } else {
+    invoke(binary.pg_ctl, [
+      "-D",
+      data,
+      "-l",
+      path.join(dir, "server.log"),
+      "-o",
+      "-h 127.0.0.1 -p " + port,
+      "-w",
+      "start",
+    ]);
+    started = true;
+  }
   const q = (...args) => pool.query(...args);
   await q(`create schema auth;create role authenticated;create role anon;
  create table auth.users(id uuid primary key);
@@ -89,6 +118,27 @@ try {
     await q(fs.readFileSync("supabase/migrations/" + f, "utf8"));
   }
   await q(fs.readFileSync("supabase/seed.sql", "utf8"));
+  if (process.argv.includes("--plans-local")) {
+    const { previewPlans } = await import("./plans-local.mjs");
+    await previewPlans(pool);
+  } else await runChecks(q);
+} finally {
+  await pool.end();
+  if (child) {
+    if (child.exitCode == null && !child.signalCode) {
+      child.kill();
+      await new Promise((r) => child.once("exit", r));
+    }
+  } else if (started)
+    invoke(binary.pg_ctl, ["-D", data, "-m", "fast", "-w", "stop"]);
+  if (
+    path.dirname(dir) === os.tmpdir() &&
+    path.basename(dir).startsWith("kqc7017-pg-")
+  )
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4 });
+}
+
+async function runChecks(q) {
   const demoClient = await pool.connect();
   try {
     await demoClient.query("set role anon");
@@ -131,10 +181,26 @@ try {
       months: 6,
     };
     const [first] = await demo("M1", "approve", { rows: [initial] });
-    const revision = { ...initial, replaces: first.id, months: 3 };
+    const revision = { ...initial, replaces: first.id, revision: 1, months: 3 };
     await demo("M1", "preview_plan", { rows: [revision] });
     const [second] = await demo("M1", "approve", { rows: [revision] });
-    const change = (id, action, who = "M1") => demo(who, action, { id });
+    assert.equal(first.id, second.id);
+    const getPlan = async (id) =>
+      (await demo("M1")).plans.find((p) => p.id === id);
+    const edited = await getPlan(first.id);
+    assert.equal(edited.months, 3);
+    assert.equal(edited.revision, 2);
+    assert.equal(
+      (await demo("M1")).plans.filter((p) => p.asset === initial.asset).length,
+      1,
+    );
+    await assert.rejects(
+      demo("M1", "approve", { rows: [revision] }),
+      /Plan changed/,
+    );
+    const change = async (id, action, who = "M1") =>
+      demo(who, action, { id, revision: (await getPlan(id))?.revision });
+    await assert.rejects(change(first.id, "purge_plan"), /Only deleted/);
     await assert.rejects(
       change(second.id, "delete_plan", "T1"),
       /not permitted/,
@@ -161,7 +227,10 @@ try {
       (await demo("M1")).tasks.filter((t) => t.plan_id === second.id).length,
       1,
     );
-    const conflict = { ...revision, replaces: second.id };
+    const conflict = {
+      ...revision,
+      revision: (await getPlan(second.id)).revision,
+    };
     for (const action of ["preview_plan", "approve"]) {
       await assert.rejects(demo("M1", action, { rows: [conflict] }), {
         message: /^A task already exists/,
@@ -175,6 +244,41 @@ try {
     assert.equal(
       (await demo("M1")).tasks.filter((t) => t.plan_id === second.id).length,
       1,
+    );
+    await assert.rejects(
+      change(second.id, "purge_plan", "T1"),
+      /not permitted/,
+    );
+    await assert.rejects(change(second.id, "purge_plan", "QM1"), /unavailable/);
+    await change(second.id, "purge_plan");
+    assert.equal(await getPlan(second.id), undefined);
+    assert.equal(
+      (await q("select id from f3_demo.service_plans where id=$1", [second.id]))
+        .rowCount,
+      0,
+    );
+    assert.equal(
+      (await demo("M1")).tasks.filter(
+        (t) => t.original_plan_id === second.id && t.plan_id === null,
+      ).length,
+      1,
+    );
+    await assert.rejects(change(second.id, "restore_plan"), /unavailable/);
+    await assert.rejects(
+      demo("M1", "approve", { rows: [initial] }),
+      /A task already exists/,
+    );
+    await change(replacement.id, "purge_plan");
+    // Purging an assigned plan must not remove its task or technician's work order.
+    await change("P-09", "delete_plan");
+    await change("P-09", "purge_plan");
+    assert.equal((await demo("T1")).orders[0].id, "WO-000");
+    assert.equal(
+      (await demo("T1")).tasks.find((t) => t.id === "T-016").original_plan_id,
+      "P-09",
+    );
+    console.log(
+      "PASS in-place edits, stale revision, purge permissions and linked orders",
     );
     console.log(
       "PASS same-day revision, CSV errors, delete, restore and task protection",
@@ -241,11 +345,23 @@ try {
   const changed = {
     ...plan,
     replaces: plans[0].id,
+    revision: 1,
     anchor: new Date(Date.parse(current.today) + 86400000)
       .toISOString()
       .slice(0, 10),
   };
-  await api("M1", "approve", { rows: [changed] });
+  const concurrent = await Promise.allSettled(
+    ["M1", "M2"].map((who) => api(who, "approve", { rows: [changed] })),
+  );
+  assert.equal(concurrent.filter((r) => r.status === "fulfilled").length, 1);
+  assert.match(
+    concurrent.find((r) => r.status === "rejected").reason.message,
+    /Plan changed/,
+  );
+  assert.equal(
+    (await api("M1")).plans.find((p) => p.id === plans[0].id).revision,
+    2,
+  );
   assert.equal(
     (await api("M1")).notices.filter(
       (n) => n.task_id === "T-016" && n.kind === "Escalation",
@@ -295,12 +411,4 @@ try {
   assert.equal((await api("T1")).tasks[0].state, "Rework required");
   assert.equal((await api("T2")).orders.length, 1);
   console.log("PASS review replay, role filtering, rework");
-} finally {
-  await pool.end();
-  if (started) invoke(binary.pg_ctl, ["-D", data, "-m", "fast", "-w", "stop"]);
-  if (
-    path.dirname(dir) === os.tmpdir() &&
-    path.basename(dir).startsWith("kqc7017-pg-")
-  )
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4 });
 }

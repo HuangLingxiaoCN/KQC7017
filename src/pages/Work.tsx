@@ -152,7 +152,7 @@ export function Assign({ db, go, task: t }: Page & { task: Task }) {
           <aside className="panel">
             <h2>{t.asset_name}</h2>
             <p>
-              {t.asset} · {t.fault_id || t.plan_id}
+              {t.asset} · {t.fault_id || t.plan_id || t.original_plan_id}
             </p>
             <Holds task={t} />
             <dl>
@@ -265,7 +265,7 @@ export function Work({ db, go, task: t }: Page & { task: Task }) {
           <dl>
             <dt>Source</dt>
             <dd>
-              {t.fault_id || t.plan_id} {t.category}
+              {t.fault_id || t.plan_id || t.original_plan_id} {t.category}
             </dd>
             <dt>Original deadline</dt>
             <dd>{fmt(t.original_due_at)}</dd>

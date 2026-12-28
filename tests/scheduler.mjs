@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { demo } from "./demo.mjs";
-const { overdue, plan } = JSON.parse(fs.readFileSync("test-results/live.json"));
+const { overdue, plan, due } = JSON.parse(
+  fs.readFileSync("test-results/live.json"),
+);
 const first = demo("QM1"),
   second = demo("QM2"),
   technician = await demo("T1");
@@ -11,7 +13,15 @@ async function sample() {
   const [x, y, z] = await Promise.all([first(), second(), technician()]);
   return {
     at: new Date().toISOString(),
-    generated: x.tasks.filter((t) => t.plan_id === plan).map((t) => t.id),
+    generated: x.tasks
+      .filter(
+        (t) =>
+          t.plan_id === plan &&
+          new Date(Date.parse(t.original_due_at) + 8 * 3600000)
+            .toISOString()
+            .slice(0, 10) === due,
+      )
+      .map((t) => t.id),
     escalations: [x, y].map((s) =>
       s.notices
         .filter((n) => n.task_id === overdue && n.kind === "Escalation")

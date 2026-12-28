@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PageSize, Pagination, usePagination } from "./Pagination";
 import Papa from "papaparse";
 import {
   ArrowRight,
@@ -72,7 +73,7 @@ function download(rows: Task[], db: Snapshot) {
       Asset: t.asset,
       Equipment: t.asset_name,
       Service: t.kind,
-      Source: t.plan_id || t.fault_id,
+      Source: t.plan_id || t.original_plan_id || t.fault_id,
       Priority: t.priority,
       OriginalDueMYT:
         myDate(t.original_due_at) + " " + fmt(t.original_due_at, false),
@@ -143,6 +144,7 @@ export function Queue({ db, go }: Page) {
       (status === "All states" ||
         (status === "Overdue" ? overdue(db, t) : t.state === status)),
   );
+  const paging = usePagination(rows, "queue");
   return (
     <>
       <div className="title">
@@ -168,7 +170,10 @@ export function Queue({ db, go }: Page) {
             <input
               type="date"
               value={from}
-              onChange={(e) => setFrom(e.target.value)}
+              onChange={(e) => {
+                paging.setPage(1);
+                setFrom(e.target.value);
+              }}
             />
           </label>
           <label>
@@ -177,12 +182,21 @@ export function Queue({ db, go }: Page) {
               type="date"
               min={from}
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={(e) => {
+                paging.setPage(1);
+                setTo(e.target.value);
+              }}
             />
           </label>
           <label>
             Status
-            <select value={status} onChange={(e) => filter(e.target.value)}>
+            <select
+              value={status}
+              onChange={(e) => {
+                paging.setPage(1);
+                filter(e.target.value);
+              }}
+            >
               {[
                 "All states",
                 "Queued",
@@ -196,10 +210,12 @@ export function Queue({ db, go }: Page) {
               ))}
             </select>
           </label>
+          <PageSize paging={paging} />
           {(to || from || status !== "All states") && (
             <button
               className="link"
               onClick={() => {
+                paging.setPage(1);
                 setFrom("");
                 setTo("");
                 filter("All states");
@@ -228,7 +244,7 @@ export function Queue({ db, go }: Page) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((t) => (
+            {paging.rows.map((t) => (
               <tr key={t.id}>
                 <td>
                   <button
@@ -246,7 +262,9 @@ export function Queue({ db, go }: Page) {
                 <td>
                   {t.kind}
                   <span className="sub">
-                    {t.fault_id ? "Fault " + t.fault_id : "Plan " + t.plan_id}
+                    {t.fault_id
+                      ? "Fault " + t.fault_id
+                      : "Plan " + (t.plan_id || t.original_plan_id)}
                   </span>
                 </td>
                 <td>
@@ -278,6 +296,7 @@ export function Queue({ db, go }: Page) {
             ))}
           </tbody>
         </table>
+        <Pagination paging={paging} />
         {!rows.length && (
           <p className="empty">
             {from && to && from > to

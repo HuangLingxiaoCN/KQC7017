@@ -20,7 +20,9 @@ function PlanEditor(
   const version =
     props.route === "draft"
       ? props.db.drafts.find((d) => d.id === props.id)?.updated_at
-      : undefined;
+      : props.route === "revise"
+        ? String(props.db.plans.find((p) => p.id === props.id)?.revision)
+        : undefined;
   const [pinned, pin] = useState<string>();
   return (
     <PlanForm
@@ -60,22 +62,25 @@ function App() {
   }, []);
   useEffect(() => {
     refresh();
-    const channel = cloud
-      .channel("demo-" + persona)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "f3_demo_changes",
-          filter: "lab=eq." + lab,
-        },
-        refresh,
-      )
-      .subscribe((state) => {
-        connected(state === "SUBSCRIBED");
-        if (state === "SUBSCRIBED") refresh();
-      });
+    const channel =
+      import.meta.env.MODE === "sandbox"
+        ? null
+        : cloud
+            .channel("demo-" + persona)
+            .on(
+              "postgres_changes",
+              {
+                event: "*",
+                schema: "public",
+                table: "f3_demo_changes",
+                filter: "lab=eq." + lab,
+              },
+              refresh,
+            )
+            .subscribe((state) => {
+              connected(state === "SUBSCRIBED");
+              if (state === "SUBSCRIBED") refresh();
+            });
     const timer = setInterval(refresh, 20000);
     const hash = () => {
       route(location.hash.slice(1));
@@ -90,7 +95,7 @@ function App() {
       clearInterval(timer);
       window.removeEventListener("hashchange", hash);
       window.removeEventListener("online", refresh);
-      cloud.removeChannel(channel);
+      if (channel) cloud.removeChannel(channel);
     };
   }, [refresh]);
   useEffect(() => {
@@ -118,6 +123,7 @@ function App() {
     });
   };
   const [mode, id] = path.split("/"),
+    events = client === "events",
     mgr = db?.user.role === "manager",
     tech = db?.user.role === "technician",
     plans = ["plans", "plan", "revise", "draft"].includes(mode);
@@ -153,19 +159,24 @@ function App() {
             Labwork<span>Demo lab</span>
           </div>
           <nav>
-            {mgr ? (
-              <>
-                <button aria-current={!plans} onClick={() => go("")}>
-                  Task queue
-                </button>
-                <button aria-current={plans} onClick={() => go("plans")}>
-                  Plans
-                </button>
-                <button onClick={() => changeView("events")}>Events</button>
-              </>
-            ) : (
-              <button onClick={() => changeView("desktop")}>Task queue</button>
-            )}
+            <button
+              aria-current={!events && !plans}
+              onClick={() => (events ? changeView("desktop") : go(""))}
+            >
+              Task queue
+            </button>
+            <button
+              aria-current={!events && plans}
+              onClick={() => (events ? changeView("plans") : go("plans"))}
+            >
+              Plans
+            </button>
+            <button
+              aria-current={events}
+              onClick={() => !events && changeView("events")}
+            >
+              Events
+            </button>
           </nav>
           <div className="profile">
             {db && (

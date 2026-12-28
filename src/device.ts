@@ -12,10 +12,13 @@ export const persona =
   (client === "events"
     ? "FX"
     : (client === "phone" ? "T" : "M") + (second ? "2" : "1"));
-export function changeView(view: string, person = second ? "2" : "1") {
+export function changeView(
+  view: "desktop" | "phone" | "events" | "plans",
+  person = second ? "2" : "1",
+) {
   const url = new URL(location.href);
-  url.hash = "";
-  url.searchParams.set("client", view);
+  url.hash = view === "plans" ? "plans" : "";
+  url.searchParams.set("client", view === "plans" ? "desktop" : view);
   url.searchParams.set("person", person);
   location.assign(url);
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PageSize, Pagination, usePagination } from "./Pagination";
 import Papa from "papaparse";
 import { FileUp, Trash2, Plus, Save, ArrowRight } from "lucide-react";
 import {
@@ -8,8 +9,8 @@ import {
   fmt,
   type Page,
   type Proposal,
+  type Plan,
 } from "../services/api";
-import { Badge } from "./Queue";
 type Preview = {
   id: string;
   asset: string;
@@ -23,19 +24,39 @@ type Preview = {
 export function Plans({ db, go }: Page) {
   const [error, fail] = useState("");
   const [busy, spin] = useState(false);
-  const schedules = db.plans.filter((plan) => !plan.deleted_at);
-  const deleted = db.plans.filter((plan) => plan.deleted_at);
-  async function changeSchedule(id: string, restore = false) {
+  const schedules = db.plans.filter(
+    (plan) => !plan.deleted_at && !plan.active_to,
+  );
+  const deleted = db.plans
+    .filter((plan) => plan.deleted_at)
+    .sort((a, b) => Date.parse(b.deleted_at!) - Date.parse(a.deleted_at!));
+  const [history, showHistory] = useState(false);
+  const activePages = usePagination(schedules, "active");
+  const historyPages = usePagination(deleted, "history");
+  const paging = history ? historyPages : activePages;
+  async function changeSchedule(
+    plan: Plan,
+    action: "restore_plan" | "delete_plan" | "purge_plan",
+  ) {
     if (busy) return;
-    const prompt = restore
-      ? `Restore ${id}? Any outstanding releases for this schedule will resume.`
-      : `Delete ${id}? This stops future task releases. Existing tasks and deadlines stay unchanged. You can restore it from Deleted schedules.`;
-    if (!confirm(prompt)) return;
+    const { id, asset, revision } = plan;
+    const label = `${id} (${asset})`;
+    const prompts = {
+      delete_plan: `Move ${label} to Plan history? Future releases will stop. Existing tasks will stay unchanged.`,
+      restore_plan: `Restore ${label} to Active plans? Pending releases will resume.`,
+      purge_plan: `Permanently delete ${label} from the database? This cannot be undone. Existing tasks will keep the original plan number.`,
+    };
+    if (!confirm(prompts[action])) return;
     spin(true);
     fail("");
     try {
-      await rpc(restore ? "restore_plan" : "delete_plan", { id });
-      await go("plans", id + (restore ? " restored." : " deleted."));
+      await rpc(action, { id, revision });
+      const messages = {
+        delete_plan: " moved to Plan history.",
+        restore_plan: " restored.",
+        purge_plan: " permanently deleted.",
+      };
+      await go("plans", id + messages[action]);
     } catch (e) {
       fail(message(e));
     } finally {
@@ -68,83 +89,106 @@ export function Plans({ db, go }: Page) {
         </button>
       </div>
       {error && <p role="alert">{error}</p>}
-      <section className="panel">
-        <h2>My drafts</h2>
-        {!db.drafts.length && <p>No saved drafts.</p>}
-        {db.drafts.map((d) => (
-          <div className="list" key={d.id}>
-            <b>
-              {d.proposal.asset} · {d.proposal.kind}
-            </b>
-            <span>Saved {fmt(d.updated_at)}</span>
-            <button disabled={busy} onClick={() => go("draft/" + d.id)}>
-              Edit draft
-            </button>
-            <button
-              aria-label="Delete draft"
-              disabled={busy}
-              onClick={() => remove(d.id)}
-            >
-              <Trash2 />
-            </button>
+      {!history && db.drafts.length > 0 && (
+        <section className="panel">
+          <h2>My drafts</h2>
+          {db.drafts.map((d) => (
+            <div className="list" key={d.id}>
+              <b>
+                {d.proposal.asset} · {d.proposal.kind}
+              </b>
+              <span>Saved {fmt(d.updated_at)}</span>
+              <button disabled={busy} onClick={() => go("draft/" + d.id)}>
+                Edit draft
+              </button>
+              <button
+                aria-label="Delete draft"
+                disabled={busy}
+                onClick={() => remove(d.id)}
+              >
+                <Trash2 />
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
+      <section
+        className="panel plan-panel"
+        aria-label={history ? "Plan history" : "Active plans"}
+      >
+        <div className="spread">
+          <div className="plan-switch" role="group" aria-label="Plan view">
+            {["Active", "History"].map((name, i) => (
+              <button
+                key={name}
+                aria-pressed={history === (i === 1)}
+                disabled={busy}
+                onClick={() => {
+                  fail("");
+                  showHistory(i === 1);
+                }}
+              >
+                {name}
+                <span aria-hidden="true">
+                  {i === 1 ? deleted.length : schedules.length}
+                </span>
+              </button>
+            ))}
           </div>
-        ))}
-      </section>
-      <section className="panel">
-        <h2>Approved schedules</h2>
-        {!schedules.length && <p>No approved plans yet.</p>}
-        {schedules.map((p) => (
+          <PageSize paging={paging} />
+        </div>
+        {!paging.total && (
+          <p className="empty">
+            {history ? "No deleted plans." : "No active plans."}
+          </p>
+        )}
+        {paging.rows.map((p) => (
           <div className="list" key={p.id}>
             <b>
               {p.id} · {p.asset}
             </b>
             <span>
-              {p.kind} · Every {p.months} months
+              {p.kind} · Every {p.months} {p.months === 1 ? "month" : "months"}
             </span>
-            <span>
-              {p.active_to ? "Ends " + p.active_to : "Next due " + p.next_due}
-            </span>
-            {p.active_to ? (
-              <Badge state="Superseded" />
+            {history ? (
+              <>
+                <span>Deleted {fmt(p.deleted_at!)}</span>
+                <button
+                  aria-label={`Restore ${p.id}`}
+                  disabled={busy}
+                  onClick={() => changeSchedule(p, "restore_plan")}
+                >
+                  Restore
+                </button>
+                <button
+                  className="delete-plan"
+                  aria-label={`Delete ${p.id} permanently`}
+                  disabled={busy}
+                  onClick={() => changeSchedule(p, "purge_plan")}
+                >
+                  <Trash2 /> Delete permanently
+                </button>
+              </>
             ) : (
-              <button disabled={busy} onClick={() => go("revise/" + p.id)}>
-                Revise
-              </button>
+              <>
+                <span>Next due {p.next_due}</span>
+                <button disabled={busy} onClick={() => go("revise/" + p.id)}>
+                  Revise
+                </button>
+                <button
+                  className="delete-plan"
+                  aria-label={`Delete ${p.id}`}
+                  disabled={busy}
+                  onClick={() => changeSchedule(p, "delete_plan")}
+                >
+                  <Trash2 /> Delete
+                </button>
+              </>
             )}
-            <button
-              className="delete-plan"
-              aria-label={`Delete ${p.id}`}
-              disabled={busy}
-              onClick={() => changeSchedule(p.id)}
-            >
-              <Trash2 /> Delete
-            </button>
           </div>
         ))}
+        <Pagination paging={paging} />
       </section>
-      {deleted.length > 0 && (
-        <details className="panel">
-          <summary>Deleted schedules ({deleted.length})</summary>
-          {deleted.map((p) => (
-            <div className="list" key={p.id}>
-              <b>
-                {p.id} · {p.asset}
-              </b>
-              <span>
-                {p.kind} · Every {p.months} months
-              </span>
-              <span>Deleted {fmt(p.deleted_at!)}</span>
-              <button
-                aria-label={`Restore ${p.id}`}
-                disabled={busy}
-                onClick={() => changeSchedule(p.id, true)}
-              >
-                Restore
-              </button>
-            </div>
-          ))}
-        </details>
-      )}
     </>
   );
 }
@@ -173,6 +217,7 @@ export function PlanForm({
           : old.next_due
         : addDays(db.today, 14),
       replaces: old?.id,
+      revision: old?.revision,
     },
   );
   const [batch, load] = useState<Proposal[]>([]),
@@ -217,7 +262,7 @@ export function PlanForm({
       if (action === "approve")
         await go(
           "plans",
-          "Approved " +
+          (p.replaces ? "Updated " : "Approved ") +
             result.map((v) => v.id + " · next due " + v.due).join(", "),
         );
       else show(result);
@@ -358,7 +403,7 @@ export function PlanForm({
                 </div>
                 <p className="muted">
                   {p.replaces
-                    ? "Keep the date to change only the interval. Existing task deadlines stay unchanged."
+                    ? "Approval updates this plan in place. Existing task deadlines stay unchanged."
                     : "Approval creates a recurring schedule."}
                 </p>
                 {!draft && !old && (
@@ -399,6 +444,13 @@ export function PlanForm({
                   {v.asset} · {v.type} · {v.kind}
                 </b>
                 <br />
+                {p.replaces && (
+                  <>
+                    Update {p.replaces} · Every {p.months}{" "}
+                    {p.months === "1" ? "month" : "months"}
+                    <br />
+                  </>
+                )}
                 Release {v.release} · Due {v.due}
                 <br />
                 Reminder {v.reminder} before · Escalation {v.escalation} after
