@@ -1,6 +1,6 @@
 // This suite writes fictional records ONLY to the dedicated QA tenant.
 import assert from "node:assert/strict";
-import { login } from "../scripts/client.mjs";
+import { demo } from "./demo.mjs";
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 const trace = [];
@@ -10,7 +10,7 @@ const ok = (test, detail) => {
   console.log(test, detail);
 };
 const [a, b, t, u, fx, other] = await Promise.all(
-  ["QM1", "QM2", "QT1", "QT2", "QFX", "MX"].map(login),
+  ["QM1", "QM2", "QT1", "QT2", "QFX", "M1"].map(demo),
 );
 const before = await a();
 assert.equal(before.lab, "Validation Lab");

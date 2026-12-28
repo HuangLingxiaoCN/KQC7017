@@ -1,11 +1,11 @@
 // Wait for two separate cron windows with the application closed.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { login } from "../scripts/client.mjs";
+import { demo } from "./demo.mjs";
 const { overdue, plan } = JSON.parse(fs.readFileSync("test-results/live.json"));
-const first = await login("QM1"),
-  second = await login("QM2"),
-  technician = await login("T2");
+const first = demo("QM1"),
+  second = demo("QM2"),
+  technician = await demo("T1");
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function sample() {
   const [x, y, z] = await Promise.all([first(), second(), technician()]);
