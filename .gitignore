@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env*
+!.env.example
+.local/
+.vercel/
+supabase/.temp/
+test-results/
+playwright-report/
+*.log
+*.pdf
+__pycache__/
+tmp/
+.DS_Store
