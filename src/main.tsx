@@ -31,6 +31,7 @@ function Lab({ uid }: { uid: string }) {
     [toast, notify] = useState(""),
     [live, connected] = useState(false);
   const seq = useRef(0);
+  const listScroll = useRef(0);
   const refresh = useCallback(async () => {
     const id = ++seq.current;
     try {
@@ -67,7 +68,9 @@ function Lab({ uid }: { uid: string }) {
     const timer = setInterval(refresh, 20000);
     const hash = () => {
       route(location.hash.slice(1));
-      window.scrollTo(0, 0);
+      if (!location.hash)
+        requestAnimationFrame(() => window.scrollTo(0, listScroll.current));
+      else window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", hash);
     window.addEventListener("online", refresh);
@@ -85,6 +88,7 @@ function Lab({ uid }: { uid: string }) {
     return () => clearTimeout(timer);
   }, [toast]);
   const go: Nav = (dest, msg) => {
+    if (!path) listScroll.current = window.scrollY;
     if (msg) refresh();
     notify(msg || "");
     location.hash = dest;
@@ -102,7 +106,8 @@ function Lab({ uid }: { uid: string }) {
     const props = { db: s, go };
     if (s.user.role === "integration") return <Bridge {...props} />;
     if (mode === "work" && t) return <Work {...props} task={t} />;
-    if (mgr && mode === "assign" && t) return <Assign {...props} task={t} />;
+    if (mgr && mode === "assign" && t)
+      return <Assign {...props} task={t} key={t.id} />;
     if (mgr && mode === "plans") return <Plans {...props} />;
     if (mgr && plans)
       return <PlanForm {...props} route={mode} id={id} key={path} />;

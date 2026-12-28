@@ -162,8 +162,11 @@ export function PlanForm({
       skipEmptyLines: true,
       transform: (v) => v.trim(),
     });
+    if (r.errors.length) {
+      const first = r.errors[0];
+      return fail("CSV row " + ((first.row ?? 0) + 2) + " · " + first.message);
+    }
     if (
-      r.errors.length ||
       !r.data.length ||
       r.meta.fields?.join(",") !== "asset,kind,anchor,months,lead,owner"
     )

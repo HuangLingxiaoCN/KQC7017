@@ -98,7 +98,9 @@ export function addDays(s: string, n: number) {
 }
 export function fmt(s: string, date = true) {
   return new Date(s).toLocaleString("en-GB", {
-    ...(date ? ({ day: "numeric", month: "short" } as const) : {}),
+    ...(date
+      ? ({ day: "numeric", month: "short", year: "numeric" } as const)
+      : {}),
     ...(s.includes("T")
       ? ({ hour: "2-digit", minute: "2-digit", hour12: false } as const)
       : {}),

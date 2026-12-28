@@ -7,7 +7,6 @@ import {
   addDays,
   message,
   overdue,
-  active,
   type Task,
   type Page,
 } from "../services/api";
@@ -261,7 +260,7 @@ export function Work({ db, go, task: t }: Page & { task: Task }) {
         <aside className="panel">
           <h2>Equipment access</h2>
           <p>{t.holds.length ? "Restricted" : "No active holds"}</p>
-          <Holds task={t} />
+          {t.holds.length > 0 && <Holds task={t} />}
           <dl>
             <dt>Source</dt>
             <dd>

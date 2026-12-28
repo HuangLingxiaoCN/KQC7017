@@ -7,13 +7,15 @@
     "node": ">=22.14.0"
   },
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --mode production",
     "build": "tsc --noEmit && vite build",
-    "start": "node scripts/local.mjs",
+    "start": "vite preview --port 4173 --strictPort",
     "local": "npm run build && npm start",
     "test": "npm run build && node tests/run.mjs",
+    "test:live": "node tests/live.mjs",
+    "test:web": "node tests/browser.mjs",
     "format": "prettier --write src scripts tests",
-    "report": "node scripts/report.mjs"
+    "report": "python scripts/report.py"
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "^5.2.5",
