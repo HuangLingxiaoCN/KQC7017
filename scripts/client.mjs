@@ -1,7 +1,14 @@
 import { createClient } from "@supabase/supabase-js";
 import fs from "node:fs";
 import { parseEnv } from "node:util";
-const config = parseEnv(fs.readFileSync(".env.production", "utf8"));
+const config = parseEnv(
+  fs.readFileSync(
+    fs.existsSync(".env.production.local")
+      ? ".env.production.local"
+      : ".env.production",
+    "utf8",
+  ),
+);
 export const accounts = JSON.parse(fs.readFileSync(".local/access.json"));
 export async function login(id) {
   const client = createClient(
