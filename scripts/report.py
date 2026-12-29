@@ -1,7 +1,8 @@
-"""Generate the private assessment package from the archived 28 Dec run.
+"""Generate the private assessment package from the v1.3.0 release checks (29 Dec MYT).
 Run at project root. Inputs: .local/author.json (name, matric, group),
-test-results/{dual,plan,conflict,dual-complete,dual-history}.png,
-result JSON files and docs/QA.md. Set F3_FONTS to a Calibri font directory.
+test-results/release-130/{dual,plan,conflict,dual-complete,dual-history,active,history}.png,
+workflow, browser, live and schedule JSON files in that same folder and docs/QA.md. Set F3_FONTS to a Calibri font directory.
+Optional: set F3_FIGMA_URL for a private design link and F3_REPORT_DIR for a review copy.
 """
 from pathlib import Path
 import json,os,re
@@ -25,8 +26,8 @@ def read_json(name):
     return json.loads(Path(name).read_text(encoding="utf8"))
 
 author=read_json('.local/author.json')
-accounts=read_json('.local/access.json') if Path('.local/access.json').exists() else {}
-test=Path('test-results')
+root=Path('test-results')
+test=root/'release-130'
 results={k:read_json(test/(k+'.json')) for k in ['workflow','live','browser','schedule']}
 assert results['workflow']['completed'] and len(results['live']['trace'])==9
 assert len(results['browser']['notes'])==6 and results['schedule']['initial']['escalations']==results['schedule']['later']['escalations']
@@ -38,7 +39,13 @@ name=author['name']
 sid=author['matric']
 app="https://huanglingxiaocn.github.io/KQC7017/"
 repo="https://github.com/HuangLingxiaoCN/KQC7017"
-out=Path('output/pdf')
+figma=os.environ.get('F3_FIGMA_URL','')
+figma_label='<b>Figma prototype (S1–S4)</b>'
+if figma:
+    if not re.fullmatch(r'https://www[.]figma[.]com/(design|proto)/[A-Za-z0-9_-]+',figma):
+        raise ValueError('Expected a Figma design or prototype URL without query parameters')
+    figma_label=f'<link href="{figma}" color="#006D64">{figma_label}</link>'
+out=Path(os.environ.get('F3_REPORT_DIR','output/pdf'))
 out.mkdir(parents=True,exist_ok=True)
 pdf=out/f"Group {group}.pdf"
 fonts=Path(os.environ.get("F3_FONTS","C:/Windows/Fonts"))
@@ -81,7 +88,7 @@ def page(n,topic,title):
     txt(L,103,title,26,'Bold',nv)
     box(L,794,CW,.8,line)
     txt(L,812,f'{name}   /   {sid}     ·     Universiti Malaya',9.3,'Cal',muted)
-    txt(R,812,f'F3    /    SCHEDULE TASKS      ·      {n:02} / 08',9.2,'Bold',teal,True)
+    txt(R,812,f'F3    /    SCHEDULE TASKS      ·      {n:02} / 09',9.2,'Bold',teal,True)
 def title(y,s):
     txt(L,y+15,s,15.4,'Bold',nv)
     return y+24
@@ -129,28 +136,29 @@ def end(y):
 
 page(1,'PROGRAM DESIGN & IMPLEMENTATION     /     SEMESTER 1, 2026–2027','F3 Schedule Tasks')
 txt(L,126,'UM Laboratory Equipment & Facilities Maintenance Software System',12.1,'Bold',ink)
-txt(L,145,f'{name}   ({sid})     /     Group {group}     /     28 December 2026',10.6,'Cal',muted)
+txt(L,145,f'{name}   ({sid})     /     Group {group}     /     29 December 2026     /     v1.3.0',10.6,'Cal',muted)
 y=para(L,162,CW,'A repaired oscilloscope can still be overdue for calibration. Labwork lets a laboratory manager schedule work, assign a technician and follow verification while keeping the equipment restriction visible. The technician receives a personal work list on a phone.',12.1)
 box(L,224,CW,104,mist)
 link(244,'DEPLOYED APPLICATION',app)
 link(287,'SOURCE REPOSITORY',repo)
 qr=QrCodeWidget(app);qr.barWidth=90;qr.barHeight=90
 drawing=Drawing(90,90);drawing.add(qr);renderPDF.draw(drawing,c,R-100,H-321)
-y=para(L,340,CW,'<b>Assessor access.</b> Open the link on a computer. Nadia Tan’s queue and A. Lim’s orders open immediately without credentials. Scan the code on a phone for the individual mobile view.',11)
+y=para(L,340,CW,'<b>Assessor access.</b> Open the link on a computer. Nadia Tan’s queue and A. Lim’s orders open immediately without credentials. Scan the code for the mobile view. Anyone can switch profiles. Use fictional data only.',11)
 y=shot('dual',L,y+12,CW,283)
-y=cap(y+8,'Figure 1. Side by side mode. The manager sees the full queue. A. Lim’s mobile view shows the overdue generator order WO-000.')
+y=cap(y+8,'Figure 1. Side by side mode. The manager can filter and page through tasks while A. Lim checks assigned orders on the phone.')
 y=note(y+15,'<b>Deployment scope.</b> GitHub Pages serves the responsive client. Supabase provides PostgreSQL, live updates and scheduled processing. The test lab uses fictional records and simulated external events.')
 end(y)
 page(2,'01     /     USER-CENTRED DESIGN','From a proposal to a work order')
-y=para(L,121,CW,'The four Figma screens share one responsive client. The desktop pairs a manager session with a phone simulation. The layout selects the initial role automatically. Technicians open new orders from a banner and use My work, Alerts and Profile to review their own records.')
-y=table(y+14,[112,193,CW-305],['Use case','User action','Decision and outcome'],[
- ('UC01   Approve a plan','S1 → S2. Enter a proposal or import CSV. Preview the plan and choose Approve or Decline.','Show the policy and dates before saving. A rejected row cancels the entire batch. Decline keeps the current schedule.'),
- ('UC02   Assign a technician','S1 → S3 → S4. Choose a technician, slot and working deadline. Confirm after preview.','Check eligibility, task version and competing bookings again. The original task deadline stays visible.'),
- ('UC03   Update task status','S4 → S1. Read the evidence state and verdict. Reassign failed work from the queue.','The external event closes an attempt or requests rework. F3 preserves the history and recalculates remaining holds.')])
-y=title(y+16,'How a manager checks the release date')
-y=shot('plan',L,y,CW,292,(119,250,1321,898))
-y=cap(y+8,'Figure 2. A six-month calibration plan first due on 15 February 2027 is released on 8 February. The seven-day release lead and the two-day reminder lead have different purposes.')
-y=para(L,y+12,CW,'<b>Error recovery.</b> An invalid import identifies the row to correct. The manager can edit and preview again. A draft can be created, reopened, changed and deleted without erasing approved records. A revision closes the previous effective date range and leaves existing deadlines intact.',11.2)
+y=para(L,119,CW,'The '+figma_label+' separates the manager’s schedule from the technician’s work list. The web version uses a responsive phone view in place of a separate mobile app. A paired view lets assessors follow one order on both screens without signing in.',11.2)
+y=table(y+11,[111,185,CW-296],['Use case and tests','User action','State change or recovery'],[
+ ('UC01   Approve a plan · QA02–05, QA15–17','S1 → S2. Enter a plan or import a CSV. Check the dates and policy before approval.','Plans displays the ID and next due date. One invalid row cancels the batch. Declining leaves the schedule unchanged.'),
+ ('UC02   Assign a technician · QA06–08','S1 → S3 → S4. Preview a free slot and confirm. A preview does not reserve time.','Queued or Rework required becomes Assigned. If another manager takes the slot, choose a new time and preview again.'),
+ ('UC03   Update task status · QA09–11','S4 → S1. Review the F5 verdict. Reassign failed work and check the equipment holds.','Received sets Pending verification. Failed sets Rework required. Passed sets Completed. Other holds may remain.')],10.5,5.2)
+y=title(y+11,'How a manager checks the release date')
+y=shot('plan',L,y,CW,265,(119,250,1321,898))
+y=cap(y+6,'Figure 2. The calibration repeats every six months. The first task is due on 15 February 2027. A seven-day lead releases it on 8 February. The policy schedules a reminder two days before the deadline.')
+y=title(y+9,'From the screen to the database')
+y=para(L,y,CW,'The views in <b>src/pages/</b> collect input and show validation errors. <b>src/client.tsx</b> handles navigation and refreshes each view. <b>src/services/api.ts</b> sends the request to Supabase. PostgreSQL checks the role and current record version before saving a revision. A stale edit requires a fresh copy of the plan.',11)
 end(y)
 page(3,'02     /     PROGRAM LOGIC','Two managers, one available slot')
 y=para(L,121,CW,f'Two independent manager sessions previewed different repairs for the same technician on {day}, 09:00–10:00 MYT. Each preview returned an owner-bound token valid for ten minutes. The preview reserved no time.')
@@ -166,28 +174,27 @@ y=table(y,[98,127,CW-225],['Order','Booking / due','Observed F5 sequence and eff
 y=note(y+13,'The test desk submitted simulated events in rapid succession against example future bookings. The timestamps record test execution. They do not measure a physical repair.')
 end(y)
 page(4,'03     /     CLOUD PERSISTENCE AND ACCESS','How the ERD maps to PostgreSQL')
-y=para(L,121,CW,'The nine logical entities from Part 2 map to the isolated f3_demo schema. Supporting tables store lab membership context, manager drafts and short-lived confirmations. All business writes pass through the public f3_demo_api function.')
-y=table(y+14,[128,147,CW-275],['Physical table','Key and relationship','Rule enforced'],[
- ('assets','id, lab → labs','Stores type, calibration validity and the remaining restrictions used by the F1 adapter.'),
- ('staff','id, lab, role, active','Each demo profile belongs to one lab. The database checks its role and active status.'),
- ('D1   alert_policies','kind','Shared reminder lead and escalation delay per service category.'),
- ('D1   service_plans','id, asset, kind, owner_id, approved_by','Excludes overlapping effective ranges for the same asset and category.'),
- ('D2   faults','id, asset → assets','Each accepted ticket receives a task ID. Inconsistent replays are rejected.'),
- ('D2   tasks','id, plan_id or fault_id','Exactly one source. Unique fault or plan and original due time. Version detects stale work.'),
- ('D2   assignments','id, task_id, technician','Separates slot, working deadline and end time. Closed attempts remain queryable.'),
- ('D2   review_events','id, order_id','Only the Events profile can submit verdicts. Replayed IDs produce no second transition.'),
- ('D3   notices','id, task_id, recipient','Task, recipient, kind and window form a unique delivery key.')],10.5,5.6)
-y=title(y+14,'Access and live updates')
-y=para(L,y,CW,'The API checks each action against a fictional profile. Managers view one lab. Technician queries filter orders and verification events by assignee. The browser receives a lab revision signal and requests fresh data. It repeats the query on reconnect and every 20 seconds.',11.1)
-y=title(y+12,'Module boundaries and planning')
-y=para(L,y,CW,'This was a single-member implementation. The build sequence was schema, transaction logic, interface, deployment and regression testing. F1 and the staff directory use seeded records. An event simulator supplies F2 tickets and F5 events. F4 would consume F1 status. Live integration with other student modules and evidence upload were outside this build.',11.1)
+y=para(L,120,CW,'The nine entities in the Part 2 ERDs map to tables in the f3_demo schema. The primary key is <b>id</b> in eight tables and <b>kind</b> in alert_policies. Arrows identify foreign keys. The database also stores drafts, lab records and short-lived booking confirmations.',11.1)
+y=table(y+12,[107,193,CW-300],['Table / store','Foreign key → target','Rule or effect'],[
+ ('assets','lab → labs.id','The F1 adapter tracks calibration and other restrictions for each asset.'),
+ ('staff','lab → labs.id','The API checks the profile’s role, lab and active status.'),
+ ('D1   alert_policies','One key per service category.','The category sets the reminder lead time and escalation delay.'),
+ ('D1   service_plans','asset → assets.id, kind → alert_policies.kind, owner_id and approved_by → staff.id','Only one active plan can cover an asset and category. A revision keeps its ID. Deletion stops releases.'),
+ ('D2   faults','asset → assets.id','A repeated ticket with the same details returns the existing task.'),
+ ('D2   tasks','asset → assets.id, kind → alert_policies.kind, plan_id → service_plans.id, fault_id → faults.id','A task has one source. Purging a plan moves its ID to original_plan_id as a historical value. The task and its orders remain.'),
+ ('D2   assignments','task_id → tasks.id, technician and assigned_by → staff.id','A task has at most one active order. Closed attempts remain in its history.'),
+ ('D2   review_events','order_id → assignments.id','Only Events can submit a verdict. Replaying the same event has no further effect.'),
+ ('D3   notices','task_id → tasks.id, recipient → staff.id','Task, recipient, kind and window identify one delivery.')],10.25,4.7)
+y=title(y+12,'Access and live updates')
+y=para(L,y,CW,'The design specified signed identities. For assessment, anyone can select a fictional demo profile. The f3_demo_api function limits managers to one lab and technicians to their own orders. Only the separate private API authenticates users (QA12). A lab change triggers a refresh. The client also reloads on reconnect and every 20 seconds.',10.95)
+y=title(y+11,'Module boundaries and planning')
+y=para(L,y,CW,'As the sole developer, I mapped the ERD to PostgreSQL, built the transactions and React views, then deployed to GitHub Pages and tested both roles in Chrome. Both views share task IDs and status labels. Two submissions of one F2 ticket produced a single task (QA05). Simulated F5 verdicts drove rework and completion while the F1 adapter retained other holds (QA09–10). F1 and staff data were seeded. F4 would read F1 status. No other student system was connected.',10.95)
 end(y)
-
 page(5,'04     /     AI PROMPT LOG AND ITERATIVE REFINEMENT','How testing changed the implementation')
 y=para(L,121,CW,'<b>Tool and task.</b> OpenAI Codex received the development checklist, F3 design decisions and Part 2 data model. The initial request, translated from Chinese, was to follow the checklist, organise the source in KQC7017, maintain Git history and complete the work except video recording.')
-y=para(L,y+10,CW,'This English summary combines the requested changes with debugging steps reconstructed from test outputs and commits.',11.1)
+y=para(L,y+10,CW,'These entries summarise prompts and test findings. Page 9 shows how the follow-up prompts changed plan editing and navigation.',11.1)
 rows=[
- ('1   Translate the wireframes','Implement S1–S4 with a manager queue and a technician view.','The first release required a separate identity per role.','Scope results by role and test direct links. The later demo request changed how profiles open.'),
+ ('1   Translate the wireframes','Implement S1–S4 with a manager queue and a technician view.','The initial build required separate accounts.','Scope results by role and test direct links. The later demo request changed how profiles open.'),
  ('2   Select the host','Use a free Singapore project and publish from the KQC7017 repository.','The proposed front-end host was Vercel. The selected host was GitHub Pages.','Use a relative Vite base, hash routes and Actions. Reload a mobile work-order URL. QA14 passed.'),
  ('3   Fix the asset calculation','Seed a separate QA lab and recalculate the asset restrictions.','A direct helper call failed because PostgreSQL could not resolve assets.','Set the schema path and business timezone explicitly. Rerun the seed and check holds. Migration 0006.'),
  ('4   Test competing requests','Submit the same fault twice while a different ticket arrives for the same asset.','The first live run stopped with a database deadlock.','Avoid upgrading a foreign-key lock to an incompatible asset lock. Retain range exclusions. Repeat the fault and booking races. QA05 and QA07 passed.'),
@@ -199,25 +206,28 @@ y=table(y+16,[89,130,126,CW-345],['Iteration','Task input','Observed issue','Ref
 y=note(y+16,'<b>Verification trail.</b> Commit e81da84 records the locking fix. Commit f7476ea added the paired client. Commit fa21f8e introduced direct access to the isolated demo.')
 end(y)
 qa=[tuple(x.strip() for x in row.strip('|').split('|')) for row in Path('docs/QA.md').read_text(encoding='utf8').splitlines() if row.startswith('| QA')]
-assert len(qa)==14 and all(len(q)==5 and q[-1]=='Pass' for q in qa)
+assert [q[0] for q in qa]==[f'QA{i:02}' for i in range(1,20)]
+assert all(len(q)==5 and q[-1] in ('Pass','Fail') for q in qa)
+for ref in (task,other,first,second,results['live']['plan'],results['live']['overdue'],*results['schedule']['later']['generated']):
+    assert ref in str(qa), f'QA.md does not match release evidence for {ref}'
 def tests(y,subset):
     return table(y,[43,126,117,CW-329,43],['ID','Test action','Expected','Actual result','Status'],subset,10.55,5.3)
-page(6,'05     /     QUALITY ASSURANCE     /     1 OF 2','Plan, persistence and concurrency tests')
-y=para(L,121,CW,'Tests ran on 28 December 2026 against the deployed application, the cloud API and a disposable PostgreSQL cluster. The validation lab isolated write tests from demonstration records. API and browser runs used different work orders.')
+page(6,'05     /     QUALITY ASSURANCE     /     1 OF 3','Plan, persistence and concurrency tests')
+y=para(L,121,CW,'Tests ran on 29 December 2026 (MYT) against the deployed application, the cloud API and a disposable PostgreSQL cluster. Cloud writes used the Validation Lab. Browser and API runs used different orders. QA13 also used local data. QA15–QA19 ran locally.')
 y=tests(y+14,qa[:7])
 y=title(y+15,'Retest after the first live failure')
 y=para(L,y,CW,'Duplicate fault intake originally failed with a deadlock. Migration 0007 changed the asset lock to FOR NO KEY UPDATE and serialised confirmation by technician. The repeated fault returned the same task ID. In a separate race, one of two overlapping bookings succeeded and one was rejected.',11.2)
 y=title(y+14,'Reproduction')
-y=para(L,y,CW,'Build fa21f8e passed TypeScript, Vite and five local PostgreSQL test groups. Browser tests used the public demo without credentials. The API tests wrote to its Validation Lab. Two scheduler observations checked the same release and notifications.',11.2)
+y=para(L,y,CW,'Release v1.3.0 (dae6b1c) passed TypeScript, Vite and seven local PostgreSQL test groups. Browser tests used the public demo without credentials. The API tests wrote to its Validation Lab. Two scheduler observations checked the same release and notifications.',11.2)
 y=note(y+14,'QA06 measures one run from receipt of the confirmation response to the first visible order. Network conditions affect this interval.')
 end(y)
-page(7,'05     /     QUALITY ASSURANCE     /     2 OF 2','Recovery, access and delivery tests')
-y=para(L,121,CW,'A manager and technician shared a desktop window with two role views. Another manager and the integration desk ran in two extra contexts. The test checked the same task on both screens after rework.')
-y=tests(y+12,qa[7:])
+page(7,'05     /     QUALITY ASSURANCE     /     2 OF 3','Recovery, access and delivery tests')
+y=para(L,121,CW,'The browser test used two manager sessions, a technician view and an Events window. Both role views showed the same outcome after rework. QA13 compared the CSV with the full filtered result across pages.')
+y=tests(y+12,qa[7:14])
 y=title(y+13,'Evidence and limitations')
 y=para(L,y,CW,'The deployed site served the compiled application and rejected an anonymous request to the original private API with HTTP 401. Scheduler checks compared two observations 66 seconds apart. Browser tests used Chrome on Windows at desktop and emulated phone widths. Hardware-specific touch behaviour and external university services remain unverified.',11.1)
 y=para(L,y+10,CW,'Anyone with the public link can act as a demo manager, technician or simulated event source. All changes persist in a shared teaching sandbox. Real personnel data must stay out of the demonstration. The original authenticated lab remains separate.',11.1)
-y=note(y+14,'<b>Assessment access.</b> Follow the links on page 1. The repository includes the test cases and walkthrough. The desktop opens both roles automatically.')
+y=note(y+14,'<b>Assessment access.</b> Follow the links on page 1. Page 9 covers QA15–QA19. The repository includes the test cases and walkthrough.')
 end(y)
 page(8,'APPENDIX     /     BROWSER EVIDENCE','One task across two sessions')
 y=para(L,121,CW,f'The manager and technician opened {task} in one browser window. The technician received both assignments through live alerts. After verification, both clients displayed Completed and the remaining equipment restrictions.')
@@ -229,16 +239,27 @@ right=para(L+177,y+6,CW-177,f'<b>Returned · {first}</b><br/>The first order fai
 right=para(L+177,right+10,CW-177,f'<b>Completed · {second}</b><br/>The 13:00 booking passed. The work order closed while the calibration restriction remained in effect.',11.2)
 y=cap(max(left,right)+7,'Figure 5. My work → History on the simulated phone. Both captures come from the deployed client.')
 end(y)
+page(9,'05     /     QUALITY ASSURANCE     /     3 OF 3     ·     LOCAL REGRESSION','Plan changes and recovery')
+y=para(L,121,CW,'The manager changed P-112 to a three-month interval and kept the first due date. Delete moved it to History. From there, the manager could restore it or permanently delete it.',11.4)
+y=shot('active',L,y+9,CW,112)
+y=shot('history',L,y+7,CW,112)
+y=cap(y+6,'Figure 6. P-112 before and after deletion in the local validation lab. History contains deleted plans only.')
+y=title(y+10,'How the prompts changed')
+y=para(L,y,CW,'<b>9   Plan revisions (paraphrased).</b> The first prompt asked to change P-111 from six months to three. The preview flagged an overlap. The follow-up asked to keep the ID and valid date, reject stale edits and protect existing tasks. QA15–17 verified the fix and recovery (66e01fd, dae6b1c).',10.65)
+y=para(L,y+6,CW,'<b>10   Navigation (paraphrased).</b> Split Active and History. Give each list and the queue 5, 10 or 20 rows per page. Keep Plans visible on Events. QA18–19 verified paging and both managers’ return paths (dae6b1c).',10.65)
+y=title(y+10,'Local regression checks')
+y=table(y,[42,128,119,CW-332,43],['ID','Test action','Expected','Actual result','Status'],qa[14:],10.1,4.2)
+end(y)
 c.save()
 src=PdfReader(BytesIO(pdf.read_bytes()))
 sections=[
  ("Program Design & Implementation",1,[]),
- ("1   User-centred design",2,[(2,"From a proposal to a work order"),(2,"How a manager checks the release date")]),
+ ("1   User-centred design",2,[(2,"From a proposal to a work order"),(2,"How a manager checks the release date"),(2,"From the screen to the database")]),
  ("2   Program logic",3,[(3,"Two managers, one available slot"),(3,"What happens at confirmation"), (3,"The second attempt keeps the original deadline")]),
  ("3   Cloud persistence and access",4,[(4,"How the ERD maps to PostgreSQL"),(4,"Access and live updates"),(4,"Module boundaries and planning")]),
  ("4   AI prompt log and iterative refinement",5,[(5,"How testing changed the implementation")]),
  ("5   Quality assurance",6,[(6,"Plan, persistence and concurrency tests"),(6,"Retest after the first live failure"),(6,"Reproduction"),(7,"Recovery, access and delivery tests"),(7,"Evidence and limitations")]),
- ("Appendix   Browser evidence",8,[(8,"One task across two sessions"),(8,"How the technician checks both attempts")])]
+ ("Appendix   Browser evidence",8,[(8,"One task across two sessions"),(8,"How the technician checks both attempts"),(9,"Plan changes and recovery"),(9,"How the prompts changed"),(9,"Local regression checks")])]
 headings={}
 for i,p in enumerate(src.pages,1):
  def locate(t,cm,tm,font,size):
@@ -249,13 +270,13 @@ writer=PdfWriter(clone_from=src)
 writer.page_mode='/UseOutlines'
 expected=[]
 for num,(section,page,children) in enumerate(sections):
- parent=writer.add_outline_item(section,page-1,is_open=True,fit=Fit.fit())
+ parent=writer.add_outline_item(title=section,page_number=page-1,is_open=True,fit=Fit.fit())
  expected.append((1,section,page,None))
  for j,(target,heading) in enumerate(children,1):
   label=f"{num if num<6 else 'A'}.{j}   {heading}"
   top=headings[target,heading]
   if top>700:top=None
-  writer.add_outline_item(label,target-1,parent=parent,fit=Fit.fit() if top is None else Fit.fit_horizontally(top))
+  writer.add_outline_item(title=label,page_number=target-1,parent=parent,fit=Fit.fit() if top is None else Fit.fit_horizontally(top))
   expected.append((2,label,target,top))
 
 with pdf.open("wb") as dest: writer.write(dest)
@@ -265,10 +286,12 @@ def outline(items,level=1):
         if isinstance(item,list):yield from outline(item,level+1)
         else:yield (level,item.title,reader.get_destination_page_number(item)+1,item.top)
 assert reader.page_mode=='/UseOutlines' and list(outline(reader.outline))==expected
-assert len(reader.pages)==8 and results['browser']['url']==app
+assert len(reader.pages)==9 and results['browser']['url']==app
 assert results['schedule']['plan']==results['live']['plan']
 content=' '.join(p.extract_text() for p in reader.pages)
 assert all(q[0] in content for q in qa)
-assert not any(a['password'] in content for a in accounts.values())
+assert not re.search(r'(?i)(password=|service_role|access_token=)',content)
 assert {a.get_object()['/A']['/URI'] for a in reader.pages[0]['/Annots']}=={app,repo}
-print(pdf,'passed text, link and credential checks')
+if figma:
+    assert figma in {a.get_object()['/A']['/URI'] for a in reader.pages[1]['/Annots']}
+print(pdf,'passed text, link and sensitive-label checks')

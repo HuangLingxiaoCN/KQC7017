@@ -1,15 +1,33 @@
-# Live walkthrough · target 7 min 35 s
+# Labwork · F3 Schedule Tasks
 
-Open [Labwork](https://huanglingxiaocn.github.io/KQC7017/) on a computer in **Side by side** mode. The left pane opens Nadia Tan’s queue and the right opens A. Lim’s work list. No sign-in is needed. Open [H. Wong](https://huanglingxiaocn.github.io/KQC7017/?client=desktop&person=2) and [Events](https://huanglingxiaocn.github.io/KQC7017/?client=events) separately. Keep both panes visible. Choose **Phone** or **Desktop** to zoom in and **Side by side** to return. Prepare the two CSV files. Use fictional data only. Use tomorrow's free slots in Malaysia time. Existing records persist, so use fresh F2 ticket IDs for another take.
+**Target duration 7 min 35 s** · 25 seconds of margin under the eight-minute limit.
 
-| Time | On screen | Suggested narration |
+## Before recording
+
+Use the [deployed app](https://huanglingxiaocn.github.io/KQC7017/) in a browser. Show the public URL. Use fictional data only. For practice in the Validation Lab, open these three tabs together. Do not mix labs.
+
+- [Manager A and phone](https://huanglingxiaocn.github.io/KQC7017/?lab=QA#both)
+- [Manager B](https://huanglingxiaocn.github.io/KQC7017/?lab=QA&client=desktop&person=2)
+- [Events (F2/F5 simulator)](https://huanglingxiaocn.github.io/KQC7017/?lab=QA&client=events)
+
+Check the technician selected in My work. Use that technician in both manager tabs. Pick a future day in Malaysia time and check Availability for two free slots. Prepare two different queued repairs using your own fictional F2 tickets if necessary. Use fresh IDs on each take. Set their target to 17:00. Note the actual task and work order IDs. The report examples are historical.
+
+Have [the invalid CSV](../fixtures/invalid.csv) ready. It has an empty date on row 3. For a valid proposal, select a lab asset and owner in the form. Choose a category with a policy and no active plan for that asset. The [sample CSV](../public/plan-template.csv) uses the main Electronics Lab identifiers. Use the form in the Validation Lab.
+
+## Recording sequence
+
+| Time | On screen | Spoken point |
 |---|---|---|
-| 0:00–0:35 | Name, matric number, module and live URL | A lab manager must schedule service without releasing an instrument while another restriction remains. The technician needs a short list of personal jobs on a phone. |
-| 0:35–1:15 | S1, deadline columns and My Work | The queue separates work status from equipment holds. Only assigned orders reach this technician. Preview and confirmation give the manager a chance to catch errors. |
-| 1:15–2:20 | S2, invalid file then a valid proposal | Row 3 has no date. The batch is rejected together. Preview a valid schedule, explain its release date, approve it and show the saved ID. Demonstrate draft deletion separately. |
-| 2:20–3:50 | Two manager windows, different tasks, same technician and slot | Preview both before confirming either. The second confirmation must fail. Tap the new order banner on the phone or open My work → Active. Select the oscilloscope first if demonstrating its calibration hold. |
-| 3:50–5:25 | FX event desk, phone and S4 | Send Received, then Failed with an evidence reference and reason. Reassign to a free later time. Send Passed for the new order. Compare both attempts under My work → History and check the original deadline. F5 inputs are simulated. |
-| 5:25–6:20 | Escalation, queue filter, downloaded CSV | Open the overdue record, then export a filtered queue. Compare its row count with the file and use Profile to compare the two technicians’ work lists. |
-| 6:20–7:35 | SQL, QA and deployment evidence | Point to the partial unique index, booking range constraint, event ID and notice window. Explain the concurrent intake defect, the locking fix and the repeat test. Identify the simulated interfaces and the real cloud services. |
+| 0:00–0:35 | State your full name, matric number, group and module. Show the deployed URL. | A manager schedules maintenance. A technician needs to see personal jobs and deadlines on a phone. |
+| 0:35–1:15 | Compare Task queue and My work. Show one equipment hold beside the task state. | A completed repair can still leave calibration overdue. Keeping the two labels separate prevents premature release. |
+| 1:15–2:20 | Import the invalid CSV. Show the row number. Use a valid plan, preview the dates, approve and reload. | Preview catches errors before saving. The new plan ID survives a refresh. Show either a draft edit or the reversible Delete and Restore on your own new example if time permits. |
+| 2:20–3:50 | Pick different tasks, the same technician and the same free slot. Preview both, then confirm A and B. Open the phone alert. | The first confirmation wins. The second manager must pick another time. A preview does not reserve a slot. |
+| 3:50–5:25 | Use Events (F2/F5 simulator). Send Received and Failed with an evidence reference and failure reason. Reassign to a later slot. Send Passed for the new order. | Compare both attempts in My work → History. The original deadline remains. Check any remaining restrictions. |
+| 5:25–6:20 | Filter the queue to a non-empty status. Export CSV and open the file. Show the direct phone layout at a narrow width. | Count the data rows against the full filtered total. Identify the mobile view as emulated if applicable. |
+| 6:20–7:35 | Show Active, History and the return from Events. Briefly point to QA07 and QA15. | Explain the slot constraint and the prompt that fixed plan revisions. Cloud writes persist. Public profiles are selectable and the F2/F5 services are simulated. |
 
-Check the actual duration after recording. The MP4 must remain within eight minutes. Submit the PDF in SPeCTRUM and the MP4 to the specified Teams folder by 24 January 2027 at 23:59.
+If a banner disappears, open My work → Active. If a preview expires, preview again. If a conflict is already present before the race, choose a different free slot in both windows. Never permanently remove a shared example for a recording.
+
+## Delivery
+
+Check sound, readability, duration and playback of `Group 9a.mp4`. Deliver the PDF to SPeCTRUM and the MP4 to MS Teams under “Submission-PROGRAM IMPLEMENTATION” by 24 January 2027 at 23:59 MYT. Keep the repository, Pages and backend available through 28 February 2027.
