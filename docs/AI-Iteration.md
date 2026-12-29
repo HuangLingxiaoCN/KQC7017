@@ -24,4 +24,10 @@ These prompts paraphrase the request and follow-up. They describe the test condi
 - **Follow-up.** Update that plan under the same ID. Keep the date if it is at least the original anchor and today, and later than the latest original due date already issued for that asset and service category. Reject an outdated revision. Keep existing task deadlines.
 - **Verification.** QA15 saved one plan at revision 2 and rejected the old edit. QA16 and QA17 checked deletion, restoration and the task history after a purge. The report’s before-and-after screenshots use a separate example, P-112.
 
-The original access design used signed identities. The public demo uses a separate schema and selectable fictional profiles. QA12 covers role checks and the separate private API. The simulator supplies F2 and F5 inputs. These tests do not establish integration with another team’s live service.
+The original access design used signed identities. The v1.3.0 demo used a separate schema and selectable fictional profiles. QA12 covers role checks and the separate private API. The simulator supplies F2 and F5 inputs. These tests do not establish integration with another team’s live service.
+
+## 11. Restore role-specific sign-in in the local build
+
+The student asked for two managers and two technicians with assessment credentials in the README and report. The earlier role selector let visitors choose an identity without proving it. The local server now verifies the password and role, then resolves each action from the session. The database denies anonymous calls to the old profile function.
+
+The plan test originally navigated back to the same URL and expected History to reset. The page stayed on History, so the test now selects Active explicitly. Both managers passed the navigation test. L01–L08 cover authentication, live work assignment, independent sign-out and restricted actions. The cloud client uses the same session checks and listens for changes through Supabase Realtime.

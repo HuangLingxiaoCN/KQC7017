@@ -1,0 +1,180 @@
+.login {
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  background: white;
+}
+.login section {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(28px, 4vw, 72px);
+  background: var(--navy);
+  color: white;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.login section:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(#a5eff514 1px, transparent 1px),
+    linear-gradient(90deg, #a5eff514 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: linear-gradient(170deg, transparent 28%, #000 85%);
+  z-index: -1;
+}
+.login .intro {
+  margin: 24px 0;
+}
+.intro small {
+  color: var(--mint);
+}
+.intro h1 {
+  color: white;
+  font-size: clamp(32px, 3.8vw, 65px);
+}
+.intro p {
+  color: #c4d7e2;
+  font-size: 18px;
+  max-width: 420px;
+}
+.scope {
+  width: 90%;
+  display: block;
+  margin: 9% auto 0;
+  max-width: 510px;
+  filter: drop-shadow(0 20px 15px #061e2c77);
+}
+.login footer {
+  color: #bbd0df;
+  margin: 0;
+}
+.login article {
+  display: grid;
+  place-items: center;
+  padding: 36px;
+}
+.login form {
+  width: 100%;
+  max-width: 390px;
+}
+.login form > p:first-of-type {
+  font-size: 17px;
+  margin-bottom: 32px;
+}
+.login input,
+.login .primary {
+  min-height: 50px;
+}
+.login .primary {
+  width: 100%;
+  margin-top: 28px;
+  font-size: 16px;
+}
+.pass {
+  position: relative;
+}
+.pass button {
+  position: absolute;
+  right: 10px;
+  top: 17px;
+  color: var(--muted);
+}
+.pass input {
+  padding-right: 50px;
+}
+.fine {
+  font-size: 14px;
+  margin-top: 25px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.login .scope {
+  height: auto;
+  max-height: 28vh;
+}
+.login .pass button {
+  width: 40px;
+  height: 40px;
+  right: 5px;
+  top: 11px;
+}
+.login footer {
+  padding: 0;
+  border: 0;
+}
+.login h1 {
+  line-height: 1.1;
+}
+.login input {
+  font-size: 16px;
+}
+.login [role="alert"] {
+  font-size: 14px;
+  line-height: 1.35;
+}
+.profile .signout {
+  color: white;
+  background: transparent;
+  border-color: #547085;
+  padding: 8px 12px;
+}
+@media (max-width: 800px) {
+  .login {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .login section {
+    padding: 24px 7%;
+  }
+  .login .brand span,
+  .login .intro p,
+  .login .intro small,
+  .login footer {
+    display: none;
+  }
+  .login .intro {
+    margin: 20px 0 0;
+  }
+  .login .scope {
+    position: absolute;
+    width: 29%;
+    bottom: 20%;
+    right: 7%;
+    margin: 0;
+  }
+  .login .intro h1 {
+    font-size: clamp(22px, 6vw, 34px);
+    max-width: 65%;
+  }
+  .login article {
+    padding: 36px 7% 24px;
+    align-items: start;
+  }
+  .login form > p:first-of-type {
+    margin-bottom: 22px;
+    font-size: 16px;
+  }
+  .login .primary {
+    margin-top: 22px;
+  }
+  .profile .signout {
+    padding: 8px;
+  }
+}
+@media (max-height: 680px) {
+  .login article {
+    padding-block: 22px;
+  }
+  .login .fine {
+    margin-top: 16px;
+    padding-top: 12px;
+  }
+  .login section {
+    padding-block: 20px;
+  }
+}

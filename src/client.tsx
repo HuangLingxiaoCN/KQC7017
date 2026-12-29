@@ -2,15 +2,26 @@ import React, { useEffect, useState, useRef, useCallback } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { ArrowLeft, RefreshCw } from "lucide-react";
-import { cloud, message, rpc, type Snapshot, type Nav } from "./services/api";
+import {
+  onExpiry,
+  watchChanges,
+  signOut,
+  signedIn,
+  message,
+  rpc,
+  type Snapshot,
+  type Nav,
+} from "./services/api";
 
 import { Handset } from "./pages/Handset";
-import { client, changeView, lab, persona } from "./device";
+import { client, changeView } from "./device";
 import { Queue } from "./pages/Queue";
 import { Plans, PlanForm } from "./pages/Plans";
 import { Assign, Work, Bridge } from "./pages/Work";
 import "./styles.css";
 import "./mobile.css";
+import { Login } from "./pages/Login";
+import "./login.css";
 
 // A pristine editor follows server revisions. Pin its key on the first edit
 // until the user leaves this route, including while a save is in flight.
@@ -62,25 +73,7 @@ function App() {
   }, []);
   useEffect(() => {
     refresh();
-    const channel =
-      import.meta.env.MODE === "sandbox"
-        ? null
-        : cloud
-            .channel("demo-" + persona)
-            .on(
-              "postgres_changes",
-              {
-                event: "*",
-                schema: "public",
-                table: "f3_demo_changes",
-                filter: "lab=eq." + lab,
-              },
-              refresh,
-            )
-            .subscribe((state) => {
-              connected(state === "SUBSCRIBED");
-              if (state === "SUBSCRIBED") refresh();
-            });
+    const unsubscribe = watchChanges(refresh, connected);
     const timer = setInterval(refresh, 20000);
     const hash = () => {
       route(location.hash.slice(1));
@@ -95,7 +88,7 @@ function App() {
       clearInterval(timer);
       window.removeEventListener("hashchange", hash);
       window.removeEventListener("online", refresh);
-      if (channel) cloud.removeChannel(channel);
+      unsubscribe();
     };
   }, [refresh]);
   useEffect(() => {
@@ -179,27 +172,13 @@ function App() {
             </button>
           </nav>
           <div className="profile">
-            {db && (
-              <div>
-                {mgr ? (
-                  <select
-                    aria-label="Demo manager"
-                    value={persona.slice(-1)}
-                    onChange={(e) => changeView("desktop", e.target.value)}
-                  >
-                    <option value="1">
-                      {lab === "QA" ? "QA Manager A" : "Nadia Tan"}
-                    </option>
-                    <option value="2">
-                      {lab === "QA" ? "QA Manager B" : "H. Wong"}
-                    </option>
-                  </select>
-                ) : (
-                  <strong>{db.user.name}</strong>
-                )}
-                <span>{mgr ? "Lab manager" : "Integration"}</span>
-              </div>
-            )}
+            <div>
+              <strong>{db?.operator ?? db?.user.name}</strong>
+              <span>{events ? "Event simulator" : "Lab manager"}</span>
+            </div>
+            <button className="signout" onClick={signOut}>
+              Sign out
+            </button>
           </div>
         </div>
       </header>
@@ -246,4 +225,16 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+function SessionGate() {
+  const [active, setActive] = useState(signedIn);
+  useEffect(() => onExpiry(() => setActive(false)), []);
+  useEffect(() => {
+    const restore = (e: PageTransitionEvent) => {
+      if (e.persisted) location.reload();
+    };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, []);
+  return active ? <App /> : <Login onSuccess={() => setActive(true)} />;
+}
+createRoot(document.getElementById("root")!).render(<SessionGate />);

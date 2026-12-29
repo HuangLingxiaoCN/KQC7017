@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { fmt, type Snapshot, type Order, type Nav } from "../services/api";
 import { Badge } from "./Queue";
-import { changeView, lab, persona } from "../device";
+import { signOut } from "../services/api";
 import { Work } from "./Work";
 
 export function Handset({
@@ -275,20 +275,7 @@ export function Handset({
                   <RefreshCw />
                   Refresh
                 </button>{" "}
-                <label>
-                  Demo technician
-                  <select
-                    value={persona.slice(-1)}
-                    onChange={(e) => changeView("phone", e.target.value)}
-                  >
-                    <option value="1">
-                      {lab === "QA" ? "QA Technician A" : "A. Lim"}
-                    </option>
-                    <option value="2">
-                      {lab === "QA" ? "QA Technician B" : "S. Raj"}
-                    </option>
-                  </select>
-                </label>
+                <button onClick={signOut}>Sign out</button>
               </section>
             )}
           </>

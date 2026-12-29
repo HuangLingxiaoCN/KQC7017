@@ -1,30 +1,130 @@
+import { client, role } from "../device";
 import { createClient } from "@supabase/supabase-js";
-import { persona } from "../device";
-export const cloud = createClient(
-  import.meta.env.VITE_SUPABASE_URL,
-  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-  {
-    auth: {
-      detectSessionInUrl: false,
-      persistSession: false,
-      autoRefreshToken: false,
-    },
-  },
-);
+const local = import.meta.env.MODE === "sandbox";
+const root = local ? "." : import.meta.env.VITE_SUPABASE_URL;
+const cloud = local
+  ? null
+  : createClient(root, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+
+// The public revision row contains no orders or staff data. Reload via the session API.
+export function watchChanges(
+  refresh: () => void,
+  connected: (ready: boolean) => void,
+) {
+  if (cloud) {
+    const channel = cloud
+      .channel("labwork-" + client)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "f3_demo_changes",
+          filter: "lab=eq.EL",
+        },
+        refresh,
+      )
+      .subscribe((status) => {
+        connected(status === "SUBSCRIBED");
+        if (status === "SUBSCRIBED") refresh();
+      });
+    return () => {
+      void cloud.removeChannel(channel);
+    };
+  }
+  const stream = new EventSource("./local-revision");
+  stream.onopen = () => {
+    connected(true);
+    refresh();
+  };
+  stream.onmessage = refresh;
+  stream.onerror = () => connected(false);
+  return () => stream.close();
+}
+const slot = "labwork.session." + role;
+export const signedIn = () => !!sessionStorage.getItem(slot);
+const expired = "labwork:expired";
+export function onExpiry(callback: () => void) {
+  window.addEventListener(expired, callback);
+  return () => window.removeEventListener(expired, callback);
+}
+function forget() {
+  sessionStorage.removeItem(slot);
+  history.replaceState(null, "", location.pathname + "?client=" + client);
+  window.dispatchEvent(new Event(expired));
+}
+async function request(name: string, body: Record<string, unknown>) {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (!local) headers.apikey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  const response = await fetch(root + "/rest/v1/rpc/" + name, {
+    method: "POST",
+    cache: "no-store",
+    keepalive: body.action === "sign_out",
+    credentials: "omit",
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.headers.get("Content-Type")?.includes("application/json"))
+    throw Error(
+      local
+        ? "Start the local lab with npm run local."
+        : "The lab service is unavailable. Please try again.",
+    );
+  const result = await response.json();
+  if (!response.ok) {
+    if (
+      (response.status === 401 || result.code === "28000") &&
+      body.session_key === sessionStorage.getItem(slot)
+    )
+      forget();
+    throw Error(result.message || "Request failed.");
+  }
+  return result;
+}
+export async function signIn(email: string, password: string) {
+  const result = await request("f3_sign_in", {
+    email_input: email,
+    password_input: password,
+    required_role: role,
+  });
+  if (!result.session)
+    throw Error(
+      "Check your email, password and role. After five failed attempts, wait 30 seconds.",
+    );
+  sessionStorage.setItem(slot, result.session);
+}
+export async function signOut() {
+  const session_key = sessionStorage.getItem(slot);
+  forget();
+  if (session_key)
+    await request("f3_session_api", { session_key, action: "sign_out" }).catch(
+      () => {},
+    );
+}
 export async function rpc<T>(
   action: string,
   payload: unknown = {},
 ): Promise<T> {
-  const request = cloud.rpc("f3_demo_api", {
-    persona,
+  const session_key = sessionStorage.getItem(slot);
+  if (!session_key) throw Error("Sign in required.");
+  const result = await request("f3_session_api", {
+    session_key,
     action,
     payload,
+    events_view: client === "events",
   });
-  const { data, error } = await (action === "dashboard"
-    ? request.abortSignal(AbortSignal.timeout(15000))
-    : request);
-  if (error) throw Error(error.message);
-  return data;
+  if (session_key !== sessionStorage.getItem(slot))
+    throw Error("Session changed.");
+  return result;
 }
 export type Person = {
   id: string;
@@ -87,6 +187,7 @@ export type Order = {
 };
 export type Snapshot = {
   user: Person;
+  operator?: string;
   today: string;
   lab: string;
   tasks: Task[];

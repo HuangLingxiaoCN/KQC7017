@@ -118,9 +118,12 @@ try {
     await q(fs.readFileSync("supabase/migrations/" + f, "utf8"));
   }
   await q(fs.readFileSync("supabase/seed.sql", "utf8"));
-  if (process.argv.includes("--plans-local")) {
-    const { previewPlans } = await import("./plans-local.mjs");
-    await previewPlans(pool);
+  const testMode =
+    process.argv.includes("--plans-local") ||
+    process.argv.includes("--check-login");
+  if (testMode || process.argv.includes("--local")) {
+    const { serveLocal } = await import("../scripts/local.mjs");
+    await serveLocal(pool, testMode);
   } else await runChecks(q);
 } finally {
   await pool.end();
@@ -150,13 +153,15 @@ async function runChecks(q) {
           data,
         ])
       ).rows[0].r;
-    assert.equal((await demo("M1")).user.role, "manager");
-    assert.equal((await demo("T1")).orders[0].id, "WO-000");
-    assert.equal((await demo("T2")).orders.length, 0);
-    await assert.rejects(demo("T3"), /Unknown demo/);
-    await assert.rejects(demo("MX"), /Unknown demo/);
-    await assert.rejects(demo("T1", "confirm"), /not permitted/);
-    await assert.rejects(demo("M1", "review"), /not permitted/);
+    await assert.rejects(demo("M1"), /permission denied/);
+    await assert.rejects(
+      demoClient.query("select * from f3_demo.assessor_accounts"),
+      /permission denied/,
+    );
+    await assert.rejects(
+      demoClient.query("select public.f3_session_api('invalid','dashboard')"),
+      /Sign in required/,
+    );
     await assert.rejects(
       demoClient.query("select public.f3_api('dashboard')"),
       /permission denied/,
@@ -165,6 +170,65 @@ async function runChecks(q) {
       demoClient.query("select * from f3_demo.staff"),
       /permission denied/,
     );
+    console.log(
+      "PASS anonymous access denied on private, legacy and session APIs",
+    );
+    // The remaining direct calls exercise internal workflow functions as the test owner.
+    await demoClient.query("reset role");
+    // Advance the test timestamps in a rolled-back transaction, without sleeping.
+    await demoClient.query("begin");
+    try {
+      const [, , , email, password] = fs
+        .readFileSync("README.md", "utf8")
+        .split(/\r?\n/)
+        .find((line) => line.startsWith("| Manager |"))
+        .split("|")
+        .map((field) => field.trim());
+      const query = async (sql, values) =>
+        (await demoClient.query(sql, values)).rows[0]?.r;
+      const attempt = (value) =>
+        query("select public.f3_sign_in($1,$2,'manager') as r", [email, value]);
+      for (let i = 0; i < 5; i++)
+        assert((await attempt("bad-demo-value")).denied);
+      assert((await attempt(password)).denied);
+      assert(
+        await query(
+          "select retry_at between now() + interval '25 seconds' and clock_timestamp() + interval '30 seconds' as r from f3_demo.assessor_accounts where email=$1",
+          [email],
+        ),
+      );
+      await query(
+        "update f3_demo.assessor_accounts set retry_at=now()-interval '1 second' where email=$1",
+        [email],
+      );
+      const { session } = await attempt(password);
+      const dashboard = () =>
+        query("select public.f3_session_api($1,'dashboard') as r", [session]);
+      assert.equal((await dashboard()).user.role, "manager");
+      await query("update f3_demo.staff set active=false where id='M1'");
+      assert((await attempt(password)).denied);
+      await query("savepoint disabled");
+      await assert.rejects(dashboard(), /Sign in required/);
+      await query("rollback to disabled");
+      await query("update f3_demo.staff set active=true where id='M1'");
+      assert.equal((await dashboard()).user.role, "manager");
+      await query(
+        "update f3_demo.assessor_sessions set expires_at=now()-interval '1 second'",
+      );
+      await assert.rejects(dashboard(), /Sign in required/);
+      console.log(
+        "PASS cooldown, recovery, disabled account and session expiry",
+      );
+    } finally {
+      await demoClient.query("rollback");
+    }
+    assert.equal((await demo("M1")).user.role, "manager");
+    assert.equal((await demo("T1")).orders[0].id, "WO-000");
+    assert.equal((await demo("T2")).orders.length, 0);
+    await assert.rejects(demo("T3"), /Unknown demo/);
+    await assert.rejects(demo("MX"), /Unknown demo/);
+    await assert.rejects(demo("T1", "confirm"), /not permitted/);
+    await assert.rejects(demo("M1", "review"), /not permitted/);
     const proposal = { asset: "OSC-04", kind: "Calibration" };
     const draft = await demo("M1", "save_draft", { proposal });
     assert.equal(
@@ -283,7 +347,7 @@ async function runChecks(q) {
     console.log(
       "PASS same-day revision, CSV errors, delete, restore and task protection",
     );
-    console.log("PASS anonymous demo and private lab isolation");
+    console.log("PASS isolated demo logic and private lab separation");
   } finally {
     await demoClient.query("reset role");
     demoClient.release();

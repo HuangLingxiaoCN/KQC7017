@@ -1,3 +1,4 @@
+import { login } from "./login.mjs";
 import { findTask } from "./find-task.mjs";
 // Run with npm run plans:local. All extra records live only inside this browser test.
 import { chromium } from "playwright";
@@ -22,7 +23,7 @@ await page.route("**/*", async (route) => {
     outside.push(new URL(req.url()).origin);
     return route.abort();
   }
-  if (!req.url().includes("/rpc/")) return route.continue();
+  if (!req.url().endsWith("/rpc/f3_session_api")) return route.continue();
   assert.equal(req.postDataJSON().action, "dashboard");
   const data = await (await route.fetch()).json();
   const sample = data.plans[0];
@@ -54,6 +55,7 @@ async function fit() {
 }
 try {
   await page.goto(base + "/?client=desktop#plans");
+  await login(page, 0);
   await check(5, "1–5 of 41");
   assert(await button("Previous page").isDisabled());
   await button("Next page").click();

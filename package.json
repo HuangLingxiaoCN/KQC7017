@@ -7,20 +7,21 @@
     "node": ">=22.14.0"
   },
   "scripts": {
-    "dev": "vite --mode production",
-    "build": "tsc --noEmit && vite build",
-    "start": "vite preview --port 4173 --strictPort",
-    "local": "npm run build && npm start",
+    "dev": "node tests/run.mjs --local",
+    "build": "tsc --noEmit && vite build --configLoader runner --mode production",
+    "start": "node tests/run.mjs --local",
+    "local": "node tests/run.mjs --local",
     "test": "npm run build && node tests/run.mjs",
     "plans:local": "node tests/run.mjs --plans-local",
     "test:live": "node tests/live.mjs",
     "test:dual": "node tests/dual.mjs",
-    "test:local": "npm run build && node tests/local.mjs navigation dual browser workflow",
+    "test:local": "npm run test && npm run test:login",
     "test:web": "node tests/browser.mjs",
     "test:workflow": "node tests/workflow.mjs",
     "test:cron": "node tests/scheduler.mjs",
     "format": "prettier --write src scripts tests",
-    "report": "python scripts/report.py"
+    "report": "python scripts/report.py",
+    "test:login": "node tests/run.mjs --check-login"
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "^5.2.5",

@@ -1,4 +1,23 @@
-# Release evidence · 29 December 2026 (MYT)
+# Local sign-in tests · 29 December 2026 (MYT)
+
+Run `npm run test:login` in the project directory. The test uses an isolated PostgreSQL instance and a local browser on port 4189. It reads the four sample accounts from [README.md](../README.md). The hosted client uses the same accounts with a separate data store. Run `node scripts/check.mjs` to check the deployed accounts and access rules.
+
+| ID | Check | Observed result | Status |
+|---|---|---|---|
+| L01 | Load both panes before signing in | Neither pane showed any records. | Pass |
+| L02 | Enter an incorrect password and swap both roles | All three attempts were rejected. | Pass |
+| L03 | Reload both signed-in panes | Nadia Tan kept the queue and A. Lim kept WO-000. | Pass |
+| L04 | Open Events with a conflicting identity in the URL | H. Wong remained the manager on return to Plans. | Pass |
+| L05 | Switch technicians and sign out of the manager pane | S. Raj could not see WO-000 and stayed signed in. | Pass |
+| L06 | Assign T-014 to S. Raj | The alert opened the work order without a manual refresh. | Pass |
+| L07 | Check 320 and 390 px screens and a direct link | Both widths fit. S. Raj could not open A. Lim’s order. | Pass |
+| L08 | Check sessions and forbidden actions | Invalid and revoked sessions returned 401. Restricted actions returned 403. | Pass |
+
+The same run passed plan creation, revision, deletion, restoration, purge, manager navigation, pagination, filtering and CSV export. The extra rows for pagination were browser fixtures.
+
+`npm test` passed the build and nine database test groups. Five failed passwords set a 30-second lock. The test moved the stored deadline into the past to check recovery. It also disabled a test staff member and expired a session. Both changes blocked access. The test rolled back those changes.
+
+## Earlier release evidence · 29 December 2026 (MYT)
 
 Version 1.3.0 (dae6b1c). Browser and API tests used the public f3_demo sandbox and its Validation Lab. QA01–QA14 combine browser, API, scheduler and local database checks. QA13 includes a local cross-page fixture. QA15–QA19 were run locally.
 
@@ -48,4 +67,4 @@ The paired checks used 1600 × 960 and 1366 × 710 windows. Direct visits used a
 
 The first simultaneous fault intake exposed a deadlock. Foreign-key checks and a conflicting asset lock competed. After the change to FOR NO KEY UPDATE the same concurrent requests succeeded. Full duplicate protection still depends on unique keys and exclusion constraints. Realtime timings are observations from a single session, not service guarantees.
 
-The shared public demo accepts fictional inputs only. Anyone can select a demo profile. The original private API continues to require authenticated lab membership. The public demo RPC cannot access the private schema through its fixed search path.
+The shared public demo accepts fictional inputs only. The earlier v1.3.0 release allowed profile selection. The original private API continues to require authenticated lab membership. The public demo RPC cannot access the private schema through its fixed search path.
