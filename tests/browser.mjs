@@ -25,6 +25,7 @@ try {
   );
   const queued = snapshot.tasks.find(
     (t) =>
+      !t.plan_id &&
       t.state === "Queued" &&
       !snapshot.orders.some((o) => o.task_id === t.id && o.technician === "T1"),
   );
@@ -46,6 +47,7 @@ try {
   }).data;
   assert(data.length === expected && data.every((d) => d.State === "Queued"));
   ok("QA13", expected + " filtered rows in downloaded CSV, all Queued.");
+  await manager.getByRole("button", { name: "Plans", exact: true }).click();
   await manager.getByText("New plan").click();
   await manager.locator("input[type=file]").setInputFiles({
     name: "invalid.csv",
@@ -64,15 +66,15 @@ try {
     .selectOption(free.id);
   await manager.locator("input[type=date]:visible").fill("2027-02-15");
   await manager.getByText("Preview plan").click();
-  await manager.getByText(/Release 2027-02-08/).waitFor();
+  await manager.getByText(/Due 2027-02-15/).waitFor();
   await snap(manager, "plan");
   await manager.getByText("Decline").click();
   await manager.getByText(/Approval declined/).waitFor();
   ok(
     "QA04",
-    "Browser caught row 3, release 8 Feb 2027, decline kept schedule unchanged.",
+    "Browser caught row 3, due 15 Feb 2027, decline kept schedule unchanged.",
   );
-  await manager.getByRole("button", { name: "Task queue" }).click();
+  await manager.getByRole("button", { name: "Tasks" }).click();
   await findTask(manager, queued.id);
   await manager
     .getByRole("row")
@@ -85,7 +87,7 @@ try {
   await snap(manager, "booking");
   await manager.goto(url + "?client=desktop");
   await manager.reload();
-  await manager.getByRole("heading", { name: "Task queue" }).waitFor();
+  await manager.getByRole("heading", { name: "Tasks" }).waitFor();
   ok("QA01", "No sign-in. Reload opened manager queue directly.");
   const mobile = await enter("T1", true);
   await mobile.locator(".ticket").filter({ hasText: "WO-000" }).click();
@@ -107,12 +109,13 @@ try {
   const d = await a(),
     now = Date.now(),
     key = now.toString(36);
-  const target = new Date(now + 86400000 * 3).toISOString();
+  const target =
+    new Date(now + 86400000 * 3).toISOString().slice(0, 10) + "T17:00+08:00";
   const fault = (id) =>
     fx("fault", {
       asset: "QA-OSC",
       id: "B" + key + id,
-      category: "Cable",
+      category: "Communication fault",
       priority: "High",
       target,
     });

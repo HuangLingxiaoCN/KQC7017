@@ -3,14 +3,14 @@ import { build, preview } from "vite";
 
 export async function serveLocal(pool, testMode = false) {
   const host = "127.0.0.1",
-    port = testMode ? 4189 : 4173;
+    port = testMode ? 4189 : Number(process.env.LABWORK_PORT || 4173);
   const origin = "http://" + host + ":" + port;
   const config = {
     configLoader: "runner",
     mode: "sandbox",
     envFile: false,
     logLevel: "warn",
-    build: { outDir: testMode ? "tmp/auth-test" : "tmp/auth-preview" },
+    build: { outDir: testMode ? "tmp/auth-test" : "tmp/auth-preview-" + port },
   };
   await build(config);
   const listeners = new Set();
@@ -108,7 +108,9 @@ export async function serveLocal(pool, testMode = false) {
                 res.statusCode = status;
                 res.end(
                   JSON.stringify({
-                    message: ["P0001", "42501", "28000"].includes(e.code)
+                    message: ["P0001", "42501", "28000", "23P01"].includes(
+                      e.code,
+                    )
                       ? e.message
                       : "Check the submitted values.",
                     code: e.code,
@@ -133,9 +135,15 @@ export async function serveLocal(pool, testMode = false) {
     try {
       if (process.argv.includes("--check-login")) {
         const { verify } = await import("../tests/login.mjs");
+        await import("../tests/overview.mjs");
         await verify(origin);
         await import("../tests/plans-ui.mjs");
         await import("../tests/pagination.mjs");
+        await import("../tests/work-sort.mjs");
+        await import("../tests/manager.mjs");
+        await import("../tests/phone-search.mjs");
+        process.env.F3_URL = origin + "/";
+        await import("../tests/dual.mjs");
       } else {
         await new Promise((resolve) => {
           process.once("SIGINT", resolve);

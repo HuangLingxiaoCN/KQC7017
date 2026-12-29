@@ -1,2 +1,2 @@
-asset,kind,anchor,months,lead,owner
-OSC-04,Calibration,2027-02-15,6,7,T1
+asset,kind,anchor,months,owner,start,end
+OSC-04,Calibration,2027-02-15,6,T1,09:00,10:00

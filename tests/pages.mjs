@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { login } from "./login.mjs";
 
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -9,6 +10,7 @@ if (
     "https://huanglingxiaocn.github.io/KQC7017/",
     "http://localhost:4173/",
     "http://127.0.0.1:4173/",
+    "http://127.0.0.1:4189/",
   ].includes(url)
 )
   throw Error("Unexpected test host");
@@ -116,8 +118,20 @@ async function pair(manager, technician) {
   await stage.goto(link.href);
   const web = stage.frameLocator("#desktop"),
     phone = stage.frameLocator("#phone");
+  if (manager === "M1" && technician === "T1") {
+    for (const pane of [web, phone]) {
+      await pane.getByRole("heading", { name: "Sign in" }).waitFor();
+      assert.equal(await pane.locator("input[name=email]").inputValue(), "");
+      assert.equal(await pane.locator("input[name=password]").inputValue(), "");
+      assert.equal(await pane.locator("form button").count(), 2);
+    }
+    // The two frames share one keyboard focus.
+    await login(web, 0);
+    await web.getByRole("heading", { name: "Tasks" }).waitFor();
+    await login(phone, 2);
+  }
   await Promise.all([ready(web), ready(phone, true)]);
-  await web.getByRole("heading", { name: "Task queue" }).waitFor();
+  await web.getByRole("heading", { name: "Tasks" }).waitFor();
   await phone.getByRole("heading", { name: "My work" }).waitFor();
   return { stage, web, phone };
 }

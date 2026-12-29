@@ -7,9 +7,19 @@ export const client =
   display || (window.innerWidth < 840 ? "phone" : "desktop");
 export const phone = client === "phone";
 export const role = phone ? "technician" : "manager";
-export function changeView(view: "desktop" | "phone" | "events" | "plans") {
+export function changeView(
+  view:
+    | "desktop"
+    | "phone"
+    | "events"
+    | "plans"
+    | "dashboard"
+    | "schedule"
+    | "activity",
+) {
   const url = new URL(location.pathname, location.origin);
-  url.searchParams.set("client", view === "plans" ? "desktop" : view);
-  url.hash = view === "plans" ? "plans" : "";
+  const managerPage = !["desktop", "events", "phone"].includes(view);
+  url.searchParams.set("client", managerPage ? "desktop" : view);
+  url.hash = managerPage ? view : "";
   location.assign(url);
 }

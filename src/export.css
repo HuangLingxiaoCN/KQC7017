@@ -1,0 +1,193 @@
+.csv-actions {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.csv-actions > button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.csv-actions > button:nth-child(2) {
+  border-radius: 0 8px 8px 0;
+  margin-left: -1px;
+  padding-inline: 12px;
+  color: var(--teal);
+}
+input.pick-record {
+  accent-color: var(--teal);
+  display: inline-block;
+  vertical-align: middle;
+  flex: none;
+  min-height: 0;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  margin: 0 8px 2px 0;
+  cursor: pointer;
+}
+.selection-bar {
+  display: flex;
+  gap: 8px 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.selection-bar label,
+.column-picker label {
+  margin: 0;
+  cursor: pointer;
+  font-size: 13px;
+}
+.selection-bar button.link {
+  font-size: 13px;
+  padding: 3px 0;
+}
+.tablepanel .selection-bar {
+  padding: 9px 20px;
+  border-top: 1px solid var(--line);
+}
+.plan-panel .selection-bar {
+  margin-top: 10px;
+}
+.plan-panel .selection-bar + .list {
+  margin-top: 0;
+}
+.plan-panel .list .pick-record {
+  margin-right: 0;
+}
+.task-table .task-number {
+  width: 116px;
+}
+@media (min-width: 801px) and (max-width: 1090px) {
+  .task-table .task-number {
+    width: 97px;
+  }
+}
+.csv-dialog {
+  color: var(--navy);
+  width: min(790px, 95vw);
+  max-width: 95vw;
+  max-height: 92dvh;
+  overflow-y: auto;
+  padding: 24px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 55px #0e304745;
+}
+.csv-dialog::backdrop {
+  background: #0a233e73;
+}
+.csv-dialog p {
+  font-size: 14px;
+  margin: 9px 0 16px;
+}
+.csv-dialog button {
+  font-size: 13px;
+}
+.csv-range {
+  display: grid;
+  grid-template-columns: 1.2fr 1.1fr 1fr 1fr;
+  gap: 12px;
+}
+.csv-range label {
+  margin: 0;
+}
+.column-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 6px;
+  margin: 10px 0 20px;
+  background: #f3f7f8;
+  border-radius: 10px;
+  padding: 16px;
+}
+.column-picker label {
+  display: flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.csv-preview {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin: 12px 0 0;
+}
+.csv-preview > div {
+  display: grid;
+  width: 100%;
+  font-size: 13px;
+}
+.csv-preview :is(b, span) {
+  padding: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+}
+.csv-preview b {
+  background: #ecf3f5;
+}
+.csv-save {
+  margin-top: 18px;
+  font-size: 14px;
+  color: var(--muted);
+}
+@media (max-width: 750px) {
+  .column-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px;
+  }
+  .csv-range {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .csv-range select {
+    padding-inline: 4px;
+    font-size: 13px;
+  }
+  .csv-dialog {
+    padding: 16px;
+  }
+  .csv-range input {
+    padding-inline: 4px;
+    font-size: 13px;
+  }
+  .csv-actions > button:nth-child(2) span {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .csv-dialog .spread {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .csv-actions > button {
+    padding-inline: 9px;
+    font-size: 13px;
+  }
+  .csv-actions > button:nth-child(2) {
+    padding-inline: 8px;
+  }
+  .csv-dialog .actions {
+    gap: 8px;
+  }
+  .csv-dialog .actions button {
+    padding-inline: 7px;
+  }
+  .column-picker {
+    padding: 10px 6px;
+  }
+  .column-picker label {
+    font-size: 12px;
+  }
+}
+
+.editor-fields {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}

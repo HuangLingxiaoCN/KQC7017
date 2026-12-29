@@ -1,7 +1,6 @@
-import { useState, useRef, useEffect } from "react";
+import { Fragment, useState, useRef, useEffect } from "react";
 import {
   BriefcaseBusiness,
-  Bell,
   UserRound,
   ArrowLeft,
   CalendarDays,
@@ -11,17 +10,45 @@ import {
   Inbox,
   RefreshCw,
   Activity,
-  CheckCircle2,
   WifiOff,
   Wrench,
+  Bell,
   X,
   Radio,
 } from "lucide-react";
-import { fmt, type Snapshot, type Order, type Nav } from "../services/api";
+import {
+  fmt,
+  reservedSlot,
+  type WorkUpdate,
+  type Snapshot,
+  type Order,
+  type Nav,
+} from "../services/api";
+import { Priority } from "./WorkSort";
+import {
+  PhoneOverview,
+  PhoneFilters,
+  groupTitle,
+  usePhoneOrders,
+} from "./PhoneOrders";
 import { Badge } from "./Queue";
 import { signOut } from "../services/api";
 import { Work } from "./Work";
 
+function readSetting(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function saveSetting(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* Notification state stays in memory. */
+  }
+}
 export function Handset({
   db,
   live,
@@ -39,8 +66,12 @@ export function Handset({
 }) {
   const [tab, choose] = useState("My work"),
     [closed, archive] = useState(false);
-  const [notice, pop] = useState<Order>(),
-    seen = useRef(new Set(db.orders.map((o) => o.id)));
+  const updates = db.updates ?? [];
+  const key = "labwork.updates." + db.user.id;
+  const [notice, pop] = useState<WorkUpdate>();
+  const seen = useRef(readSetting(key));
+  const [read, mark] = useState(() => Number(readSetting(key + ".read") ?? 0));
+  const unread = updates.filter((u) => u.id > read).length;
   const [route, taskKey, orderKey] = path.split("/");
   const order =
     route === "work"
@@ -59,39 +90,66 @@ export function Handset({
     return go("");
   }
   function change(t: string) {
+    pop(undefined);
     choose(t);
     go("");
     window.scrollTo(0, 0);
   }
-  useEffect(() => {
-    const fresh = db.orders.find((o) => !o.ended_at && !seen.current.has(o.id));
-    db.orders.forEach((o) => seen.current.add(o.id));
-    if (fresh && tech) {
-      pop(fresh);
-      archive(false);
+  function inspect(u: WorkUpdate) {
+    const current = db.orders.find((o) => o.id === u.order_id);
+    if (current) open(current);
+    else {
+      pop(undefined);
+      change("Updates");
     }
-  }, [db, tech]);
+  }
+  useEffect(() => {
+    const latest = updates[0];
+    if (!tech || !latest) return;
+    const stamp = latest.created_at + "#" + latest.id;
+    if (seen.current === stamp) return;
+    seen.current = stamp;
+    saveSetting(key, stamp);
+    pop(latest);
+  }, [db, key, tech, updates]);
+  useEffect(() => {
+    if (tab === "Updates" && !path && updates[0]) {
+      mark(updates[0].id);
+      saveSetting(key + ".read", String(updates[0].id));
+    }
+  }, [tab, path, key, updates]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => pop(undefined), 9000);
     return () => clearTimeout(timer);
   }, [notice]);
+  useEffect(() => {
+    if (
+      route === "work" &&
+      orderKey &&
+      !order &&
+      updates.some((u) => u.order_id === orderKey)
+    ) {
+      choose("My work");
+      void go("");
+    }
+  }, [route, orderKey, order, updates, go]);
   const status = err ? "Offline" : live ? "Live" : "Syncing";
-  const shown = db.orders.filter((o) => !!o.ended_at === closed);
+  const list = usePhoneOrders(db, closed);
+  const { shown, tasks } = list;
   function row(o: Order) {
-    const t = db.tasks.find((t) => t.id === o.task_id)!;
-    const verdict = db.events.find((e) => e.order_id === o.id)?.kind;
-    const label = o.ended_at
-      ? verdict === "Failed"
-        ? "Returned"
-        : "Completed"
-      : t.state;
-    const late = !o.ended_at && Date.parse(o.due_at) < Date.now();
+    const t = tasks.get(o.task_id)!;
+    const label = list.status(o);
+    const slot = reservedSlot(o);
+    const late = list.late(o);
     return (
       <button className="ticket" key={o.id} onClick={() => open(o)}>
         <span className="ticket-top">
-          <span className="code">{o.id}</span>
-          <Badge state={label} />
+          <span className="ticket-ref">
+            <span className="code">{o.id}</span>
+            {!closed && <Priority value={t.priority} />}
+          </span>
+          <Badge state={label} late={late} />
         </span>
         <span className="machine">
           <span className="device">
@@ -100,19 +158,23 @@ export function Handset({
           <span>
             <strong>{t.asset_name}</strong>
             <em>
-              {t.asset} · {t.kind}
+              {t.asset} · {t.kind} · {t.plan_id || t.original_plan_id || t.id}
             </em>
           </span>
           <ChevronRight />
         </span>
-        <span className="when">
-          <CalendarDays />
-          {fmt(o.start_at)} – {fmt(o.end_at, false)}
-        </span>
-        <span className={"when " + (late ? "over" : "")}>
-          <Clock3 />
-          {late ? "Overdue" : "Due"} · {fmt(o.due_at)}
-        </span>
+        {(o.start_at || !closed) && (
+          <span className="when">
+            <CalendarDays />
+            {fmt(slot.start)} – {fmt(slot.end, false)}
+          </span>
+        )}
+        {(o.start_at || closed) && (
+          <span className="when">
+            <Clock3 />
+            Due · {fmt(o.due_at)}
+          </span>
+        )}
         {t.holds.length > 0 && (
           <span className="condition">
             <ShieldAlert />
@@ -124,7 +186,7 @@ export function Handset({
   }
   const sections = [
     ["My work", BriefcaseBusiness],
-    ["Alerts", Bell],
+    ["Updates", Bell],
     ["Profile", UserRound],
   ] as const;
   return (
@@ -154,15 +216,15 @@ export function Handset({
       </header>
       {notice && (
         <div className="incoming" role="status">
-          <button onClick={() => open(notice)}>
+          <button onClick={() => inspect(notice)}>
             <span className="device">
               <Wrench />
             </span>
             <span>
-              New work order · {notice.id}
+              {notice.title} · {notice.subject}
               <em>
-                {db.tasks.find((t) => t.id === notice.task_id)?.asset_name} ·{" "}
-                {fmt(notice.start_at)}
+                {notice.asset} · {notice.order_id}
+                {unread > 1 ? " · " + unread + " unread" : ""}
               </em>
             </span>
           </button>
@@ -174,7 +236,8 @@ export function Handset({
       <main className="workspace phonebody">
         {err && (
           <p role="alert">
-            Could not refresh. <button onClick={refresh}>Retry</button>
+            Could not refresh. Showing the last available orders.{" "}
+            <button onClick={refresh}>Retry</button>
           </p>
         )}
         {path && !order ? (
@@ -183,7 +246,7 @@ export function Handset({
           <Work
             db={{
               ...db,
-              orders: [order, ...db.orders.filter((o) => o.id !== order.id)],
+              orders: [order],
             }}
             task={task}
             go={back}
@@ -208,59 +271,55 @@ export function Handset({
                     </button>
                   ))}
                 </div>
+                {!closed && <PhoneOverview db={db} list={list} open={open} />}
+                <PhoneFilters list={list} closed={closed} />
                 {shown.length ? (
-                  shown.map(row)
+                  shown.map((o, i) => (
+                    <Fragment key={o.id}>
+                      {!closed && groupTitle(list, i, db)}
+                      {row(o)}
+                    </Fragment>
+                  ))
+                ) : list.filtered ? (
+                  <section className="waiting">
+                    <h2>No matching work</h2>
+                    <p>Try another keyword or clear your filters.</p>
+                    <button onClick={list.reset}>Clear filters</button>
+                  </section>
                 ) : (
                   <section className="waiting">
                     <span>
                       <Inbox />
                     </span>
-                    <h2>{closed ? "No past orders" : "No active orders"}</h2>
+                    <h2>{closed ? "No past orders" : "No active work"}</h2>
                     <p>
                       {closed
                         ? "Closed orders will appear here."
-                        : "New assignments will appear here automatically."}
+                        : "New work will appear here automatically."}
                     </p>
                   </section>
                 )}
               </>
-            ) : tab === "Alerts" ? (
-              <>
-                {db.notices.length ? (
-                  db.notices.map((n) => (
-                    <button
-                      className="ticket"
-                      key={n.id}
-                      onClick={() => {
-                        const w = db.orders.find(
-                          (x) => x.task_id === n.task_id,
-                        );
-                        if (w) open(w);
-                      }}
-                    >
-                      <span className="when over">
-                        <Bell />
-                        {n.kind} · {n.task_id}
+            ) : tab === "Updates" ? (
+              <section className="panel updates">
+                {!updates.length && <p>No work updates yet.</p>}
+                {updates.map((u) => {
+                  const o = db.orders.find((o) => o.id === u.order_id);
+                  return (
+                    <button key={u.id} disabled={!o} onClick={() => inspect(u)}>
+                      <span>
+                        <strong>
+                          {u.title} · {u.subject}
+                        </strong>
+                        <span className="sub">
+                          {u.asset} · {u.order_id} · {fmt(u.created_at)}
+                        </span>
                       </span>
-                      <strong>
-                        {db.tasks.find((t) => t.id === n.task_id)?.asset_name}
-                      </strong>
-                      <span className="when">
-                        Due {fmt(n.due_at)}
-                        <ChevronRight />
-                      </span>
+                      {o && <ChevronRight />}
                     </button>
-                  ))
-                ) : (
-                  <section className="waiting">
-                    <span>
-                      <CheckCircle2 />
-                    </span>
-                    <h2>All caught up</h2>
-                    <p>No reminders right now.</p>
-                  </section>
-                )}
-              </>
+                  );
+                })}
+              </section>
             ) : (
               <section className="panel">
                 <h2>{db.user.name}</h2>
@@ -286,9 +345,7 @@ export function Handset({
           <button key={v} aria-current={tab === v} onClick={() => change(v)}>
             <I />
             {v}
-            {v === "Alerts" && !!db.notices.length && (
-              <b>{db.notices.length}</b>
-            )}
+            {v === "Updates" && unread > 0 ? " (" + unread + ")" : ""}
           </button>
         ))}
       </nav>

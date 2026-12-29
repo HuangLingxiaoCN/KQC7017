@@ -132,6 +132,7 @@ html.mobile-ui {
     align-items: center;
   }
   .ticket-top {
+    flex-wrap: wrap;
     justify-content: space-between;
   }
   .ticket .code {
@@ -181,10 +182,6 @@ html.mobile-ui {
   }
   .when svg {
     color: #637b89;
-  }
-  .over,
-  .over svg {
-    color: #b44324;
   }
   .condition {
     color: #9d4023;
@@ -253,21 +250,10 @@ html.mobile-ui {
     border-radius: 25px;
     z-index: -1;
   }
-  .tabbar b {
-    position: absolute;
-    top: 2px;
-    left: 56%;
-    background: #b84523;
-    border-radius: 50%;
-    color: white;
-    min-width: 17px;
-    font-size: 11px;
-    padding: 2px;
-  }
   .incoming[role="status"] {
     position: fixed;
     width: auto;
-    top: 4px;
+    top: 64px;
     left: 9px;
     right: 9px;
     z-index: 6;
@@ -315,6 +301,222 @@ html.mobile-ui {
     .tabbar {
       padding-left: calc(50% - 312px);
       padding-right: calc(50% - 312px);
+    }
+  }
+}
+
+.mobile-ui .updates button {
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.5;
+}
+.mobile-ui .updates button:disabled {
+  opacity: 1;
+  color: var(--muted);
+}
+.mobile-ui .updates button:last-child {
+  border-bottom: 0;
+}
+.mobile-ui .incoming button:first-child {
+  flex: 1;
+  justify-content: flex-start;
+}
+.mobile-ui .tabbar button {
+  flex: 1;
+  padding-inline: 3px;
+}
+
+.mobile-ui .phonebody .work-sort {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 2px 14px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: 13px;
+}
+.mobile-ui .work-sort select {
+  width: auto;
+  max-width: calc(100% - 58px);
+  margin: 0;
+  min-height: 38px;
+  padding: 7px 9px;
+  font-size: 14px;
+  color: var(--navy);
+}
+.mobile-ui .ticket-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.mobile-ui .ticket .priority {
+  font-size: 11.5px;
+}
+
+.mobile-ui {
+  .phonebody h1 {
+    margin-bottom: 12px;
+  }
+  .phonebody .segment {
+    margin-bottom: 12px;
+  }
+  .shift {
+    padding: 14px 16px 0;
+    border-radius: 16px;
+    background: var(--navy);
+    color: white;
+    margin-bottom: 14px;
+  }
+  .shift .spread {
+    font-size: 13px;
+    color: #d5e6ed;
+  }
+  .shift-counts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+    margin: 10px -5px;
+  }
+  .shift-counts button,
+  .next-job {
+    font:
+      500 13px Plex,
+      sans-serif;
+    border: 0;
+    background: transparent;
+    color: white;
+    padding: 6px 0;
+  }
+  .shift-counts button {
+    display: block;
+    background: #1c4159;
+  }
+  .shift-counts strong {
+    display: block;
+    font:
+      800 23px Manrope,
+      sans-serif;
+  }
+  .shift-counts button:last-child strong {
+    color: #ffc39f;
+  }
+  .shift-counts button[aria-pressed="true"],
+  .shift-counts button:hover:not(:disabled) {
+    background: #2c5a6d;
+    box-shadow: inset 0 0 0 2px var(--mint);
+  }
+  .next-job,
+  .no-next {
+    border-top: 1px solid #37596c;
+    border-radius: 0;
+    padding: 10px 0;
+    width: 100%;
+    text-align: left;
+    font-size: 13px;
+  }
+  .next-job:hover:not(:disabled) {
+    background: #173b53;
+  }
+  .next-job svg {
+    color: var(--mint);
+  }
+  .next-job > span {
+    flex: 1;
+    min-width: 0;
+  }
+  .next-job > span span {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #ccdee7;
+  }
+  .phone-search {
+    display: flex;
+    gap: 8px;
+  }
+  .phone-search input {
+    background: white;
+    font-size: 14px;
+    padding-left: 36px;
+  }
+  .phone-search button {
+    padding-inline: 12px;
+    gap: 4px;
+  }
+  .phone-search button[aria-expanded="true"] {
+    color: var(--teal);
+    border-color: var(--teal);
+  }
+  .phone-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 10px;
+  }
+  .phone-filters label {
+    margin-top: 10px;
+    font-size: 13px;
+  }
+  .phone-filters label:last-child {
+    grid-column: 1/-1;
+  }
+  .phone-filters select {
+    margin-top: 3px;
+    font-size: 14px;
+    padding-inline: 7px;
+  }
+  .phone-results {
+    margin: 10px 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .phone-results .link {
+    font-size: 13px;
+  }
+  .phonebody .phone-results .work-sort {
+    margin: 0 0 0 auto;
+    gap: 5px;
+  }
+  .phone-results select {
+    padding-inline: 5px;
+  }
+  .work-day {
+    font:
+      600 13px Plex,
+      sans-serif;
+    margin: 14px 0 8px;
+    color: var(--muted);
+  }
+  .waiting {
+    margin-top: 32px;
+  }
+  .phonebody .ticket {
+    padding: 15px;
+    gap: 10px;
+  }
+  .machine > span:nth-child(2) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 360px) {
+    .phonebody {
+      padding-inline: 12px;
+    }
+    .phone-results .work-sort {
+      font-size: 12px;
+    }
+    .phone-results .work-sort select {
+      max-width: 88px;
+    }
+    .phone-search input {
+      font-size: 13px;
     }
   }
 }

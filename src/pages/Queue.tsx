@@ -1,15 +1,23 @@
-import { useState } from "react";
+import { useCsv } from "./CsvExport";
+import { Deadline, slotHours } from "./WorkTime";
+import {
+  priorities,
+  Priority,
+  SortBy,
+  compareWork,
+  type SortMode,
+} from "./WorkSort";
+import { useRef, useState } from "react";
 import { PageSize, Pagination, usePagination } from "./Pagination";
-import Papa from "papaparse";
+import { SearchBox, matches, taskRow, taskSource } from "./Records";
+import { Pencil, Trash2, ArrowRight, Plus, ShieldAlert } from "lucide-react";
 import {
-  ArrowRight,
-  Plus,
-  Download,
-  Bell,
-  CalendarDays,
-  ShieldAlert,
-} from "lucide-react";
-import {
+  rpc,
+  message,
+  localTime,
+  bookingConflict,
+  conflictLabel,
+  isOneOff,
   active,
   overdue,
   fmt,
@@ -20,11 +28,18 @@ import {
   type Snapshot,
 } from "../services/api";
 
-export function Badge({ state }: { state: string }) {
+export function Badge({
+  state,
+  late = false,
+}: {
+  state: string;
+  late?: boolean;
+}) {
+  if (late) return <span className="badge warn">{state} · Overdue</span>;
   const tone =
     state === "Completed"
       ? "ok"
-      : state === "Assigned"
+      : state === "Assigned" || state === "Scheduled"
         ? "blue"
         : state === "Queued"
           ? "neutral"
@@ -43,86 +58,57 @@ export function Holds({ task }: { task: Task }) {
     <span className="muted">No restrictions</span>
   );
 }
-export function Alerts({ db, go }: Page) {
-  return (
-    <>
-      {db.notices.map((n) => (
-        <button
-          className="alert"
-          key={n.id}
-          onClick={() => go("work/" + n.task_id)}
-        >
-          <Bell />
-          <b>
-            {n.kind} · {n.task_id}
-          </b>
-          <span>
-            {db.tasks.find((t) => t.id === n.task_id)?.asset_name} · Due{" "}
-            {fmt(n.due_at)}
-          </span>
-          <ArrowRight />
-        </button>
-      ))}
-    </>
-  );
-}
-function download(rows: Task[], db: Snapshot) {
-  const body = Papa.unparse(
-    rows.map((t) => ({
-      Task: t.id,
-      Asset: t.asset,
-      Equipment: t.asset_name,
-      Service: t.kind,
-      Source: t.plan_id || t.original_plan_id || t.fault_id,
-      Priority: t.priority,
-      OriginalDueMYT:
-        myDate(t.original_due_at) + " " + fmt(t.original_due_at, false),
-      State: t.state,
-      Overdue: overdue(db, t) ? "Yes" : "No",
-      Restrictions: t.holds.join(" / "),
-      Technician: active(db, t.id)?.technician_name || "",
-    })),
-    { escapeFormulae: true },
-  );
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(
-    new Blob(["\uFEFF", body], { type: "text/csv;charset=utf-8" }),
-  );
-  a.download = "task-queue-" + db.today + ".csv";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-}
 export function Slots({
   db,
   day,
   person,
   onPick,
+  excludeTask,
+  start,
+  end,
 }: {
   db: Snapshot;
   day: string;
   person: string;
-  onPick?: (hour: string) => void;
+  excludeTask?: string;
+  start: string;
+  end: string;
+  onPick: (hour: string) => void;
 }) {
-  const hours = ["08", "09", "10", "11", "13", "14", "15", "16"];
+  const hours = slotHours;
   return (
     <div className="slots">
       {hours.map((h) => {
         const ts = Date.parse(day + "T" + h + ":00:00+08:00");
-        const taken = db.orders.some(
-          (w) =>
-            w.technician === person &&
-            !w.ended_at &&
-            Date.parse(w.start_at) < ts + 3600000 &&
-            Date.parse(w.end_at) > ts,
+        const past = ts <= Date.now();
+        const taken = bookingConflict(
+          db,
+          person,
+          ts,
+          ts + 3600000,
+          excludeTask,
         );
         return (
           <button
             key={h}
             type="button"
-            className={taken ? "taken" : ""}
-            title={taken ? "Booked" : "Available for one hour"}
-            disabled={taken || !onPick || !day}
-            onClick={() => onPick?.(h)}
+            className={taken || past ? "taken" : ""}
+            aria-pressed={
+              !taken &&
+              !past &&
+              !!day &&
+              start === h + ":00" &&
+              end === String(+h + 1).padStart(2, "0") + ":00"
+            }
+            title={
+              past
+                ? "Past time"
+                : taken
+                  ? conflictLabel(db, taken) + " · " + taken.id
+                  : "Available for one hour"
+            }
+            disabled={!!taken || !day || past}
+            onClick={() => onPick(h)}
           >
             {h}:00
           </button>
@@ -131,39 +117,146 @@ export function Slots({
     </div>
   );
 }
+export function TaskActions({
+  task,
+  go,
+  compact = false,
+}: Pick<Page, "go"> & { task: Task; compact?: boolean }) {
+  const [busy, spin] = useState(false),
+    [error, fail] = useState("");
+  if (task.plan_id || task.original_plan_id) return null;
+  const locked = ["Completed", "Pending verification"].includes(task.state);
+  async function remove() {
+    const effect =
+      task.state === "Assigned" || task.state === "Pending verification"
+        ? " The current booking will be cancelled."
+        : "";
+    if (
+      busy ||
+      !confirm(
+        "Delete " +
+          task.id +
+          " (" +
+          task.asset +
+          ") from Tasks?" +
+          effect +
+          " Work history will be retained.",
+      )
+    )
+      return;
+    spin(true);
+    fail("");
+    try {
+      await rpc("delete_task", { id: task.id, version: task.version });
+      await go("", task.id + " deleted.");
+    } catch (e) {
+      fail(message(e));
+    } finally {
+      spin(false);
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        disabled={busy || locked}
+        title={locked ? "Read-only after submission" : "Edit task"}
+        aria-label={"Edit " + task.id}
+        onClick={() => go("task/" + task.id)}
+      >
+        <Pencil />
+        {!compact && "Edit"}
+      </button>
+      <button
+        type="button"
+        className="delete-plan"
+        disabled={busy}
+        title="Delete task"
+        aria-label={"Delete " + task.id}
+        onClick={remove}
+      >
+        <Trash2 />
+        {!compact && "Delete"}
+      </button>
+      {error && <span role="alert">{error}</span>}
+    </>
+  );
+}
 export function Queue({ db, go }: Page) {
+  const [query, search] = useState("");
+  const [priority, setPriority] = useState("");
+  const [sort, setSort] = useState<SortMode>("earliest");
   const [status, filter] = useState("All states"),
     [from, setFrom] = useState(""),
     [to, setTo] = useState("");
-  const [day, setDay] = useState(addDays(db.today, 1)),
-    [tech, setTech] = useState(db.people[0]?.id || "");
-  const rows = db.tasks.filter(
+  const all = db.tasks.filter(isOneOff);
+  const rows = all.filter(
     (t) =>
+      (!query.trim() ||
+        matches(query, [
+          t.id,
+          t.asset,
+          t.asset_name,
+          t.kind,
+          taskSource(t),
+          t.instructions,
+          t.state,
+          t.priority,
+          ...t.holds,
+          ...db.orders
+            .filter((o) => o.task_id === t.id)
+            .flatMap((o) => [o.id, o.technician, o.technician_name]),
+        ])) &&
+      (!priority || t.priority === priority) &&
       (!from || myDate(t.original_due_at) >= from) &&
       (!to || myDate(t.original_due_at) <= to) &&
       (status === "All states" ||
         (status === "Overdue" ? overdue(db, t) : t.state === status)),
   );
+  const compare = (a: Task, b: Task) =>
+    compareWork(
+      sort,
+      a.original_due_at,
+      b.original_due_at,
+      a.priority,
+      b.priority,
+    ) || a.id.localeCompare(b.id);
+  rows.sort(compare);
+  all.sort(compare);
   const paging = usePagination(rows, "queue");
+  const csv = useCsv({
+    name: "tasks-" + db.today,
+    all,
+    matching: rows,
+    page: paging.rows,
+    format: (t) => taskRow(db, t),
+    dateKeys: ["OriginalDueMYT", "WorkingDueMYT", "StartMYT", "CompletedMYT"],
+    allLabel: "All tasks",
+  });
   return (
     <>
       <div className="title">
         <div>
           <small>{db.lab} · Malaysia time</small>
-          <h1>Task queue</h1>
+          <h1>Tasks</h1>
         </div>
         <div className="actions">
-          <button onClick={() => download(rows, db)} disabled={!rows.length}>
-            <Download /> Export CSV
-          </button>
-          <button className="primary" onClick={() => go("plan")}>
+          {csv.buttons}
+          <button className="primary" onClick={() => go("task")}>
             <Plus />
-            New plan
+            New task
           </button>
         </div>
       </div>
-      <Alerts db={db} go={go} />
       <section className="panel tablepanel">
+        <SearchBox
+          name="tasks"
+          value={query}
+          change={(value) => {
+            paging.setPage(1);
+            search(value);
+          }}
+        />
         <div className="filters">
           <label>
             Due from
@@ -210,25 +303,61 @@ export function Queue({ db, go }: Page) {
               ))}
             </select>
           </label>
-          <PageSize paging={paging} />
-          {(to || from || status !== "All states") && (
-            <button
-              className="link"
-              onClick={() => {
+          <label>
+            Priority
+            <select
+              value={priority}
+              onChange={(e) => {
                 paging.setPage(1);
-                setFrom("");
-                setTo("");
-                filter("All states");
+                setPriority(e.target.value);
               }}
             >
-              Clear
-            </button>
-          )}
-          <span className="count">
-            {rows.length} {rows.length === 1 ? "task" : "tasks"}
-          </span>
+              <option value="">All priorities</option>
+              {priorities.map((p) => (
+                <option key={p}>{p}</option>
+              ))}
+            </select>
+          </label>
+          <SortBy
+            value={sort}
+            onChange={(mode) => {
+              paging.setPage(1);
+              setSort(mode);
+            }}
+          />
+          <PageSize paging={paging} />
+          <div className="queue-summary">
+            {(query || to || from || priority || status !== "All states") && (
+              <button
+                className="link"
+                onClick={() => {
+                  paging.setPage(1);
+                  search("");
+                  setPriority("");
+                  setFrom("");
+                  setTo("");
+                  filter("All states");
+                }}
+              >
+                Clear
+              </button>
+            )}
+            <span className="count">
+              {rows.length} {rows.length === 1 ? "task" : "tasks"}
+            </span>
+          </div>
         </div>
-        <table>
+        {csv.toolbar}
+        <table className="task-table">
+          <colgroup>
+            <col className="task-number" />
+            <col />
+            <col className="task-source" />
+            <col className="task-due" />
+            <col className="task-priority" />
+            <col className="task-status" />
+            <col className="task-controls" />
+          </colgroup>
           <thead>
             <tr>
               {[
@@ -236,6 +365,7 @@ export function Queue({ db, go }: Page) {
                 "Equipment",
                 "Source",
                 "Original due",
+                "Priority",
                 "Status",
                 "Action",
               ].map((h) => (
@@ -247,6 +377,7 @@ export function Queue({ db, go }: Page) {
             {paging.rows.map((t) => (
               <tr key={t.id}>
                 <td>
+                  {csv.check(t)}
                   <button
                     className="link code"
                     onClick={() => go("work/" + t.id)}
@@ -257,19 +388,34 @@ export function Queue({ db, go }: Page) {
                 <td>
                   <strong>{t.asset_name}</strong>{" "}
                   <span className="code">{t.asset}</span>
-                  <Holds task={t} />
+                  {t.holds.length ? (
+                    t.holds.map((reason) => (
+                      <span className="hold" key={reason}>
+                        <ShieldAlert />
+                        {reason}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="muted">No restrictions</span>
+                  )}
                 </td>
                 <td>
                   {t.kind}
-                  <span className="sub">
-                    {t.fault_id
-                      ? "Fault " + t.fault_id
-                      : "Plan " + (t.plan_id || t.original_plan_id)}
-                  </span>
+                  <span className="sub">{taskSource(t)}</span>
                 </td>
                 <td>
-                  {fmt(t.original_due_at)}
-                  {overdue(db, t) && <span className="late">Overdue</span>}
+                  <time dateTime={t.original_due_at}>
+                    {fmt(myDate(t.original_due_at))}
+                    <span className="sub">
+                      {fmt(t.original_due_at, false)}
+                      {overdue(db, t) && (
+                        <strong className="late-task"> · Overdue</strong>
+                      )}
+                    </span>
+                  </time>
+                </td>
+                <td>
+                  <Priority value={t.priority} />
                 </td>
                 <td>
                   <Badge state={t.state} />
@@ -280,17 +426,20 @@ export function Queue({ db, go }: Page) {
                   )}
                 </td>
                 <td>
-                  {["Queued", "Rework required"].includes(t.state) ? (
-                    <button onClick={() => go("assign/" + t.id)}>
-                      {t.state === "Queued" ? "Assign" : "Reassign"}
-                      <ArrowRight />
-                    </button>
-                  ) : (
-                    <button onClick={() => go("work/" + t.id)}>
-                      View
-                      <ArrowRight />
-                    </button>
-                  )}
+                  <div className="task-actions">
+                    {["Queued", "Rework required"].includes(t.state) ? (
+                      <button onClick={() => go("assign/" + t.id)}>
+                        {t.state === "Queued" ? "Assign" : "Reassign"}
+                        <ArrowRight />
+                      </button>
+                    ) : (
+                      <button onClick={() => go("work/" + t.id)}>
+                        View
+                        <ArrowRight />
+                      </button>
+                    )}
+                    <TaskActions task={t} go={go} compact />
+                  </div>
                 </td>
               </tr>
             ))}
@@ -300,38 +449,218 @@ export function Queue({ db, go }: Page) {
         {!rows.length && (
           <p className="empty">
             {from && to && from > to
-              ? "Choose an end date after the start date."
-              : "No tasks match. Try a wider date range or another status."}
+              ? "Choose an end date on or after the start date."
+              : "No tasks match. Try changing the filters."}
           </p>
         )}
       </section>
-      <section className="panel calendar">
-        <h2>
-          <CalendarDays /> Availability
-        </h2>
-        <div className="fields">
+    </>
+  );
+}
+
+export function TaskForm({ db, go, task }: Page & { task?: Task }) {
+  const [original] = useState(task);
+  const creationKey = useRef("");
+  const fixed =
+    !!original && (!!original.fault_id || original.state !== "Queued");
+  const changed = original?.version !== task?.version;
+  const initialDue = original
+    ? new Date(Date.parse(original.original_due_at) + 28800000)
+        .toISOString()
+        .slice(0, 16)
+    : addDays(db.today, 1) + "T17:00";
+  const [booking] = useState(() =>
+    original ? active(db, original.id) : undefined,
+  );
+  const [busy, spin] = useState(false),
+    [error, fail] = useState("");
+  if (task && ["Pending verification", "Completed"].includes(task.state))
+    return <p className="panel">This task is read-only after submission.</p>;
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy || changed) return;
+    const data = Object.fromEntries(new FormData(e.currentTarget));
+    if (!original && !creationKey.current)
+      creationKey.current = crypto.randomUUID();
+    if (!original) data.request = creationKey.current;
+    if (data.due !== initialDue || !original) {
+      const value = Date.parse(localTime(String(data.due)));
+      if (!Number.isFinite(value) || value <= Date.now())
+        return fail("Choose a future deadline in Malaysia time.");
+      if (booking?.end_at && value < Date.parse(booking.end_at))
+        return fail(
+          "The deadline cannot be earlier than the end of the booking.",
+        );
+    }
+    spin(true);
+    fail("");
+    try {
+      const saved = await rpc<{ id: string }>(
+        original ? "update_task" : "create_task",
+        {
+          ...(original && {
+            id: original.id,
+            version: original.version,
+            asset: original.asset,
+            kind: original.kind,
+          }),
+          ...data,
+          due:
+            original && data.due === initialDue
+              ? original.original_due_at
+              : localTime(String(data.due)),
+        },
+      );
+      await go(
+        "work/" + saved.id,
+        original
+          ? saved.id + " updated."
+          : saved.id + " created. Assign a technician now or later.",
+      );
+    } catch (e) {
+      fail(message(e));
+    } finally {
+      spin(false);
+    }
+  }
+  return (
+    <>
+      <div className="title">
+        <div>
+          <small>{db.lab} · Malaysia time</small>
+          <h1>{original ? "Edit task · " + original.id : "New task"}</h1>
+        </div>
+      </div>
+      <form
+        data-editor
+        className="panel"
+        onSubmit={submit}
+        onChange={() => {
+          creationKey.current = "";
+          fail("");
+        }}
+      >
+        <fieldset disabled={busy} className="editor-fields">
+          <h2>Task details</h2>
+          <div className="fields">
+            <label>
+              Asset
+              <select
+                name="asset"
+                required
+                defaultValue={original?.asset}
+                disabled={fixed}
+              >
+                {db.assets.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.id} · {a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Service category
+              <select
+                name="kind"
+                defaultValue={original?.kind ?? "Repair"}
+                disabled={fixed}
+                required
+              >
+                {db.policies.map((p) => (
+                  <option key={p.kind}>{p.kind}</option>
+                ))}
+              </select>
+            </label>
+            <Deadline
+              label="Due date and time"
+              name="due"
+              min={original ? undefined : db.today}
+              initial={initialDue}
+            />
+            <label>
+              Priority
+              <select name="priority" defaultValue={original?.priority}>
+                <option>Normal</option>
+                <option>High</option>
+                <option>Urgent</option>
+              </select>
+            </label>
+            {booking && (
+              <label>
+                Technician
+                <select
+                  name="technician"
+                  required
+                  defaultValue={booking.technician}
+                >
+                  {db.people.map((p) => {
+                    const conflict =
+                      p.id !== booking.technician &&
+                      booking.start_at &&
+                      booking.end_at &&
+                      bookingConflict(
+                        db,
+                        p.id,
+                        Date.parse(booking.start_at),
+                        Date.parse(booking.end_at),
+                      );
+                    return (
+                      <option key={p.id} value={p.id} disabled={!!conflict}>
+                        {p.name}
+                        {conflict ? " · Booked" : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            )}
+            {booking?.start_at && booking.end_at && (
+              <div className="reservation">
+                <strong>Reserved time (MYT)</strong>
+                <p>
+                  {fmt(booking.start_at)} – {fmt(booking.end_at, false)}
+                </p>
+                <span className="muted">
+                  Reassignment keeps this slot and notifies both technicians.
+                </span>
+              </div>
+            )}
+          </div>
           <label>
-            Technician
-            <select value={tech} onChange={(e) => setTech(e.target.value)}>
-              {db.people.map((s) => (
-                <option value={s.id} key={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Booking date
+            Instructions (optional)
             <input
-              type="date"
-              value={day}
-              onChange={(e) => setDay(e.target.value)}
+              name="instructions"
+              defaultValue={original?.instructions ?? ""}
+              maxLength={300}
+              placeholder="Describe the work to be done"
             />
           </label>
+          <p className="muted">
+            {!original
+              ? "This task runs once. Assign a technician after saving."
+              : fixed
+                ? "Equipment and service are fixed for fault tickets and issued work orders."
+                : "Changes apply only to this task."}
+            {original?.state === "Assigned" &&
+              " Changing the due date also updates the technician’s deadline."}
+          </p>
+        </fieldset>
+        {changed && (
+          <p role="alert">
+            Task changed. Reopen it to edit the latest version.
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="actions bottom">
+          <button type="button" disabled={busy} onClick={() => go("")}>
+            Cancel
+          </button>
+          <button className="primary" disabled={busy || changed}>
+            {original ? "Save changes" : "Create task"}
+            <ArrowRight />
+          </button>
         </div>
-        <p className="muted">One-hour slots · Booked times are crossed out.</p>
-        <Slots db={db} day={day} person={tech} />
-      </section>
+      </form>
     </>
   );
 }

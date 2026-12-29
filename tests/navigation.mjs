@@ -84,8 +84,12 @@ try {
   assert.equal(saved.proposal.months, "9");
   console.log("PASS 6 -> 9, delayed reads, immediate Edit draft");
 
-  const change = (value) =>
-    qa("save_draft", { id, proposal: { ...saved.proposal, months: value } });
+  const change = async (value) =>
+    qa("save_draft", {
+      id,
+      draft_updated_at: (await draft()).updated_at,
+      proposal: { ...saved.proposal, months: value },
+    });
   await change("10");
   await button("Refresh").click();
   await page.waitForFunction(
@@ -103,6 +107,7 @@ try {
       ),
   );
   assert.equal(await months.inputValue(), "11");
+  page.once("dialog", (d) => d.accept());
   await button("Back to plans").click();
   await edit.click();
   assert.equal(await months.inputValue(), "12");
@@ -197,6 +202,7 @@ try {
   checkClean();
 } finally {
   await browser.close();
-  if (id && (await qa()).drafts.some((d) => d.id === id))
-    await qa("delete_draft", { id });
+  const remaining = id && (await qa()).drafts.find((d) => d.id === id);
+  if (remaining)
+    await qa("delete_draft", { id, draft_updated_at: remaining.updated_at });
 }

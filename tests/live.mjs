@@ -24,31 +24,33 @@ const plan = {
   kind: "Calibration",
   anchor: "2027-02-15",
   months: "6",
-  lead: "7",
 };
 const trial = await a("save_draft", { proposal: plan });
 assert((await a()).drafts.some((d) => d.id === trial.id));
-await a("save_draft", { id: trial.id, proposal: { ...plan, months: "9" } });
+const revisedDraft = await a("save_draft", {
+  ...trial,
+  proposal: { ...plan, months: "9" },
+});
 assert.equal(
   (await a()).drafts.find((d) => d.id === trial.id).proposal.months,
   "9",
 );
-await assert.rejects(b("delete_draft", trial), /unavailable/);
-await a("delete_draft", trial);
+await assert.rejects(b("delete_draft", revisedDraft), /unavailable/);
+await a("delete_draft", revisedDraft);
 assert(!(await a()).drafts.some((d) => d.id === trial.id));
 ok(
   "QA02",
   "Created, read, changed 6 to 9 months, denied another manager, deleted.",
 );
 const preview = await a("preview_plan", { rows: [plan] });
-assert.equal(preview[0].release, "2027-02-08");
+assert.equal(preview[0].due, "2027-02-15");
 await assert.rejects(
   a("approve", { rows: [plan, { ...plan, asset: "QA-DMM", anchor: "" }] }),
   /Row 3/,
 );
 await assert.rejects(
   a("preview_plan", { rows: [{ ...plan, kind: "Inspection" }] }),
-  /No maintenance policy/,
+  /Unknown maintenance category/,
 );
 assert.equal((await a()).plans.length, before.plans.length);
 ok(
@@ -75,14 +77,15 @@ assert.equal(
 );
 ok(
   "QA03",
-  "Release 8 Feb 2027. Concurrent approvals saved one plan. " +
+  "Due 15 Feb 2027. Concurrent approvals saved one plan. " +
     approvals.find((x) => x.status === "fulfilled").value[0].id,
 );
+const requests = new Map(["A", "B", "C"].map((key) => [key, randomUUID()]));
 const ticket = (id, asset = "QA-OSC", target = when(2, 17)) =>
   fx("fault", {
-    id: run + id,
+    request: requests.get(id),
     asset,
-    category: "Signal",
+    category: "Signal issue",
     priority: "High",
     target,
   });

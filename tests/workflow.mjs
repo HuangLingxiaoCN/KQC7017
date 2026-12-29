@@ -68,7 +68,7 @@ try {
     (
       await fx("fault", {
         id: tag + suffix,
-        category: "Probe fault",
+        category: "Signal issue",
         asset: "QA-OSC",
         priority: "High",
         target: day + "T17:00+08:00",
@@ -79,8 +79,8 @@ try {
     await findTask(page, id);
     const row = page.getByRole("row").filter({ hasText: id });
     await button(row, rework ? "Reassign" : "Assign").click();
-    await page.locator(".split select").selectOption("QT2");
-    await page.locator(".split input[type=date]").fill(day);
+    await page.locator(".split select[name=technician]").selectOption("QT2");
+    await page.locator(".split").getByLabel("Booking date").fill(day);
     if (rework) await button(page, "13:00").click();
     await button(page, "Preview booking").click();
     await button(page, "Confirm assignment").waitFor();
@@ -129,7 +129,7 @@ try {
     await tech.getByRole("heading", { name: "Work order " + id }).waitFor();
   };
   if (winner === b) {
-    await button(a, "Task queue").click();
+    await button(a, "Tasks").click();
     await (await findTask(a, targets[win])).click();
   }
   await openIncoming(first);
@@ -152,7 +152,7 @@ try {
     .waitFor();
   await review(first, "Failed");
   await tech.getByText(/Signal outside tolerance/).waitFor();
-  await button(winner, "Back to queue").click();
+  await button(winner, "Back to tasks").click();
   await preview(winner, targets[win], true);
   await button(winner, "Confirm assignment").click();
   await winner.getByText(/Work order WO-.*issued/).waitFor();

@@ -17,7 +17,8 @@ export function watchChanges(
   refresh: () => void,
   connected: (ready: boolean) => void,
 ) {
-  if (cloud) {
+  if (!local) {
+    if (!cloud) throw Error("Lab connection unavailable.");
     const channel = cloud
       .channel("labwork-" + client)
       .on(
@@ -64,6 +65,20 @@ async function request(name: string, body: Record<string, unknown>) {
     "Content-Type": "application/json",
   };
   if (!local) headers.apikey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  const write =
+    !!body.action &&
+    ![
+      "dashboard",
+      "activity",
+      "preview_plan",
+      "preview_booking",
+      "sign_out",
+    ].includes(String(body.action));
+  const unavailable = write
+    ? "The save could not be confirmed. Check the latest records before retrying."
+    : "Could not reach the lab. Check your connection and retry.";
+  if (!navigator.onLine)
+    throw Error("You are offline. Reconnect before trying again.");
   const response = await fetch(root + "/rest/v1/rpc/" + name, {
     method: "POST",
     cache: "no-store",
@@ -72,14 +87,20 @@ async function request(name: string, body: Record<string, unknown>) {
     headers,
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
+  }).catch(() => {
+    throw Error(unavailable);
   });
   if (!response.headers.get("Content-Type")?.includes("application/json"))
     throw Error(
-      local
-        ? "Start the local lab with npm run local."
-        : "The lab service is unavailable. Please try again.",
+      write
+        ? unavailable
+        : local
+          ? "Start the local lab with npm run local."
+          : "The lab service is unavailable. Please try again.",
     );
-  const result = await response.json();
+  const result = await response.json().catch(() => {
+    throw Error(unavailable);
+  });
   if (!response.ok) {
     if (
       (response.status === 401 || result.code === "28000") &&
@@ -143,7 +164,8 @@ export type Proposal = {
   owner: string;
   anchor: string;
   months: string;
-  lead: string;
+  start: string;
+  end: string;
   replaces?: string;
   revision?: number;
 };
@@ -154,8 +176,10 @@ export type Plan = {
   owner_id: string;
   anchor: string;
   months: number;
-  lead: number;
   next_due: string;
+  start_time: string;
+  end_time: string;
+  needs_booking: boolean;
   active_to: string | null;
   deleted_at: string | null;
   revision: number;
@@ -165,13 +189,16 @@ export type Task = {
   asset: string;
   kind: string;
   asset_name: string;
-  fault_id: string;
+  fault_id: string | null;
+  deleted_at?: string | null;
+  instructions?: string | null;
   plan_id: string | null;
   original_plan_id: string | null;
   state: string;
   category: string;
   priority: string;
   original_due_at: string;
+  completed_at: string | null;
   holds: string[];
   version: number;
 };
@@ -180,12 +207,22 @@ export type Order = {
   task_id: string;
   technician: string;
   technician_name: string;
-  start_at: string;
-  end_at: string;
+  cancelled: boolean;
+  start_at: string | null;
+  end_at: string | null;
   due_at: string;
   ended_at: string | null;
 };
+export type WorkUpdate = {
+  id: number;
+  order_id: string;
+  subject: string;
+  asset: string;
+  title: string;
+  created_at: string;
+};
 export type Snapshot = {
+  updates: WorkUpdate[];
   user: Person;
   operator?: string;
   today: string;
@@ -203,9 +240,8 @@ export type Snapshot = {
     evidence_ref: string;
     reason: string;
   }[];
-  policies: { kind: string; reminder_lead: string; escalate_after: string }[];
+  policies: { kind: string }[];
   drafts: { id: string; proposal: Proposal; updated_at: string }[];
-  notices: { id: string; task_id: string; kind: string; due_at: string }[];
 };
 export type Nav = (route: string, message?: string) => Promise<void>;
 export type Page = { db: Snapshot; go: Nav };
@@ -229,9 +265,48 @@ export function fmt(s: string, date = true) {
 export const active = (db: Snapshot, id: string) =>
   db.orders.find((o) => o.task_id === id && !o.ended_at);
 export const overdue = (db: Snapshot, t: Task) =>
+  !t.deleted_at &&
   t.state !== "Completed" &&
   Date.parse(active(db, t.id)?.due_at || t.original_due_at) < Date.now();
 export const message = (e: unknown) =>
   e instanceof Error ? e.message : "Could not reach the lab. Please retry.";
 export const localTime = (s: string) =>
   s.length === 16 ? s + ":00+08:00" : s + "+08:00";
+
+// Closed legacy orders may have only a deadline.
+export function reservedSlot(order: Order) {
+  const start = order.start_at ?? order.due_at;
+  const end =
+    order.end_at ?? new Date(Date.parse(start) + 3600000).toISOString();
+  return { start, end };
+}
+export function bookingConflict(
+  db: Snapshot,
+  technician: string,
+  start: number,
+  end: number,
+  excludeTask?: string,
+) {
+  return db.orders.find((o) => {
+    if (
+      o.task_id === excludeTask ||
+      o.technician !== technician ||
+      o.ended_at ||
+      o.cancelled
+    )
+      return false;
+    const slot = reservedSlot(o);
+    return Date.parse(slot.start) < end && Date.parse(slot.end) > start;
+  });
+}
+
+export function conflictLabel(db: Snapshot, order: Order) {
+  return db.tasks.find((t) => t.id === order.task_id)?.plan_id
+    ? "Scheduled maintenance"
+    : "Already booked";
+}
+export const isOneOff = (t: Task) =>
+  !t.plan_id && !t.original_plan_id && !t.deleted_at;
+export const isActivePlan = (p: Plan) => !p.deleted_at && !p.active_to;
+export const planTime = (p: Plan) =>
+  p.start_time.slice(0, 5) + "–" + p.end_time.slice(0, 5);

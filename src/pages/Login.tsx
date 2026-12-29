@@ -118,7 +118,7 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
           <h1>{mobile ? "My work" : "Lab maintenance"}</h1>
           <p>
             {mobile
-              ? "Review your work orders and alerts."
+              ? "Review your work orders and deadlines."
               : "Plan service, assign technicians and track equipment restrictions."}
           </p>
           <Scope />

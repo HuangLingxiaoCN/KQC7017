@@ -113,15 +113,59 @@ try {
   await q(`create schema auth;create role authenticated;create role anon;
  create table auth.users(id uuid primary key);
  create function auth.uid() returns uuid language sql stable as $$ select current_setting('request.jwt.claim.sub',true)::uuid $$;`);
+  const upgrade = process.argv.includes("--upgrade");
+  const pending = [];
   for (const f of fs.readdirSync("supabase/migrations").sort()) {
     if (f.includes("_cron")) continue;
-    await q(fs.readFileSync("supabase/migrations/" + f, "utf8"));
+    if (upgrade && f.includes("_independent_tasks")) {
+      await q(`begin;
+        set local search_path=f3_demo,pg_catalog;
+        set local timezone='Asia/Kuala_Lumpur';
+        update service_plans set deleted_at=now(),active_to=anchor where id='P-18';
+        update tasks set original_plan_id=plan_id,plan_id=null where plan_id='P-09';
+        delete from service_plans where id='P-09';
+        insert into service_plans(id,asset,kind,owner_id,approved_by,anchor,months,lead,next_due)
+        values ('P-legacy','DMM-08','Calibration','T2','M1',current_date,6,7,current_date+180);
+        insert into tasks(id,asset,kind,plan_id,original_due_at)
+        values ('old','DMM-08','Calibration','P-legacy',current_date-1+time '17:00'),
+               ('current','DMM-08','Calibration','P-legacy',current_date+time '17:00');
+        commit;`);
+    }
+    const sql = fs.readFileSync("supabase/migrations/" + f, "utf8");
+    if (upgrade && f >= "20261229000300")
+      pending.push(sql.replace(/^begin;$/m, "").replace(/commit;\s*$/, ""));
+    else await q(sql);
   }
+  // Exercise the same single transaction used for the hosted upgrade.
+  if (upgrade) await q("begin;\n" + pending.join("\n") + "\ncommit;");
   await q(fs.readFileSync("supabase/seed.sql", "utf8"));
   const testMode =
     process.argv.includes("--plans-local") ||
     process.argv.includes("--check-login");
-  if (testMode || process.argv.includes("--local")) {
+  if (upgrade) {
+    const {
+      rows: [{ snapshot }],
+    } = await q("select public.f3_demo_api('M1','dashboard') as snapshot");
+    assert(snapshot.tasks.find((t) => t.id === "T-015").deleted_at);
+    assert(snapshot.orders.some((o) => o.id === "WO-000" && !o.ended_at));
+    assert.equal(
+      snapshot.tasks.find((t) => t.id === "T-016").original_plan_id,
+      "P-09",
+    );
+    assert.deepEqual(
+      snapshot.tasks.filter((t) => t.plan_id === "P-legacy").map((t) => t.id),
+      ["current"],
+    );
+    assert(snapshot.orders.some((o) => o.task_id === "current" && !o.ended_at));
+    const { rows } = await q(
+      "select original_plan_id, deleted_at from f3_demo.tasks where id='old'",
+    );
+    assert.equal(rows[0].original_plan_id, "P-legacy");
+    assert(rows[0].deleted_at);
+    console.log(
+      "PASS upgrade preserves issued orders and archives superseded queued visits",
+    );
+  } else if (testMode || process.argv.includes("--local")) {
     const { serveLocal } = await import("../scripts/local.mjs");
     await serveLocal(pool, testMode);
   } else await runChecks(q);
@@ -223,7 +267,7 @@ async function runChecks(q) {
       await demoClient.query("rollback");
     }
     assert.equal((await demo("M1")).user.role, "manager");
-    assert.equal((await demo("T1")).orders[0].id, "WO-000");
+    assert((await demo("T1")).orders.some((o) => o.id === "WO-000"));
     assert.equal((await demo("T2")).orders.length, 0);
     await assert.rejects(demo("T3"), /Unknown demo/);
     await assert.rejects(demo("MX"), /Unknown demo/);
@@ -235,16 +279,257 @@ async function runChecks(q) {
       (await q("select count(*) from f3.drafts")).rows[0].count,
       "0",
     );
-    await demo("M1", "delete_draft", draft);
+    const readDraft = async () =>
+      (await demo("M1")).drafts.find((d) => d.id === draft.id);
+    const initialDraft = await readDraft();
+    const oldCopy = { id: draft.id, draft_updated_at: initialDraft.updated_at };
+    await demo("M1", "save_draft", {
+      ...oldCopy,
+      proposal: { ...proposal, months: "9" },
+    });
+    const newer = await readDraft();
+    assert.notEqual(newer.updated_at, initialDraft.updated_at);
+    await assert.rejects(
+      demo("M1", "save_draft", { ...oldCopy, proposal }),
+      /Draft changed/,
+    );
+    await assert.rejects(demo("M1", "delete_draft", oldCopy), /Draft changed/);
+    for (const action of ["preview_plan", "approve"])
+      await assert.rejects(
+        demo("M1", action, {
+          draft: draft.id,
+          draft_updated_at: initialDraft.updated_at,
+          rows: [proposal],
+        }),
+        /Draft changed/,
+      );
+    assert.deepEqual(await readDraft(), newer);
+    await demo("M1", "delete_draft", {
+      id: draft.id,
+      draft_updated_at: newer.updated_at,
+    });
+    console.log("PASS stale draft save, delete, preview and approval rejected");
     const today = (await demo("M1")).today;
+    const tomorrow = new Date(Date.parse(today) + 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const yesterday = new Date(Date.parse(today) - 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const oneOff = {
+      asset: "OSC-04",
+      kind: "Calibration",
+      priority: "High",
+      due: today + "T17:00:00+08:00",
+    };
+    oneOff.due = new Date(Date.parse(oneOff.due) + 60 * 86400000).toISOString();
+    await assert.rejects(demo("T1", "create_task", oneOff), /not permitted/);
+    await assert.rejects(demo("QM1", "create_task", oneOff), /Unknown asset/);
+    await assert.rejects(
+      demo("M1", "create_task", { ...oneOff, due: "2000-01-01" }),
+      /future deadline/,
+    );
+    assert.equal(
+      (await demo("T1")).orders.filter((o) => !o.ended_at).length,
+      2,
+    );
+    assert.equal((await demo("T2")).orders.length, 0);
+    const createOnce = { ...oneOff, request: randomUUID() };
+    const manual = await demo("M1", "create_task", createOnce);
+    assert.deepEqual(await demo("M1", "create_task", createOnce), manual);
+    await assert.rejects(
+      demo("M1", "create_task", { ...createOnce, priority: "Urgent" }),
+      /already used/,
+    );
+    await assert.rejects(
+      demo("M1", "preview_booking", {
+        task: manual.id,
+        technician: "T2",
+        start: yesterday + "T08:00+08",
+        end: yesterday + "T09:00+08",
+        due: yesterday + "T10:00+08",
+      }),
+      /future booking/,
+    );
+    for (const action of ["preview_plan", "approve"]) {
+      for (const [anchor, match] of [
+        [yesterday, /Row 2 · Choose a future plan/],
+        ["2027-02-30", /Row 2 · Invalid anchor/],
+      ]) {
+        await assert.rejects(
+          demo("M1", action, {
+            source: "csv",
+            rows: [{ ...proposal, owner: "T1", months: 3, anchor }],
+          }),
+          match,
+        );
+      }
+    }
+    console.log(
+      "PASS create retry, past reservations and invalid CSV calendar dates",
+    );
+    const item = (await demo("M1")).tasks.find((t) => t.id === manual.id);
+    assert.equal(item.priority, "High");
+    assert.equal(item.plan_id, null);
+    assert.equal(item.fault_id, null);
+    assert.equal(item.state, "Queued");
+    assert(!(await demo("T1")).tasks.some((t) => t.id === manual.id));
+    console.log(
+      "PASS one-off creation, owner visibility and role/lab isolation",
+    );
+    {
+      const change = {
+        ...oneOff,
+        id: manual.id,
+        version: item.version,
+        kind: "Repair",
+        asset: "GEN-06",
+        instructions: "Check output",
+      };
+      await assert.rejects(demo("T1", "update_task", change), /not permitted/);
+      await assert.rejects(demo("QM1", "delete_task", change), /unavailable/);
+      await assert.rejects(
+        demo("M1", "delete_task", { id: "T-015", version: 1 }),
+        /unavailable/,
+      );
+      await demo("M1", "update_task", change);
+      await assert.rejects(demo("M2", "update_task", change), /changed/);
+      await assert.rejects(demo("M2", "delete_task", change), /changed/);
+      const revisedJob = (await demo("M1")).tasks.find(
+        (t) => t.id === manual.id,
+      );
+      assert.equal(revisedJob.instructions, "Check output");
+      assert(revisedJob.holds.includes("Repair hold"));
+      const booking = await demo("M1", "preview_booking", {
+        task: manual.id,
+        technician: "T2",
+        start: tomorrow + "T08:00+08",
+        end: tomorrow + "T09:00+08",
+        due: tomorrow + "T10:00+08",
+      });
+      await demo("M2", "delete_task", {
+        id: manual.id,
+        version: revisedJob.version,
+      });
+      await assert.rejects(
+        demo("M1", "confirm", { token: booking.token }),
+        /Task changed/,
+      );
+      const afterDelete = await demo("M1");
+      assert(!afterDelete.tasks.some((t) => t.id === manual.id));
+      assert(
+        !afterDelete.assets
+          .find((a) => a.id === "GEN-06")
+          .holds.includes("Repair hold"),
+      );
+      const fault = afterDelete.tasks.find((t) => t.id === "T-018");
+      await demo("M1", "update_task", {
+        ...change,
+        id: fault.id,
+        asset: fault.asset,
+        version: fault.version,
+        priority: "Urgent",
+      });
+      assert.equal(
+        (await demo("M1")).tasks.find((t) => t.id === fault.id).priority,
+        "Urgent",
+      );
+      console.log(
+        "PASS edit, stale writes, role isolation, fault priority, plan protection, release and stale booking",
+      );
+    }
+    const request = randomUUID();
+    const report = {
+      request,
+      category: "Signal issue",
+      asset: "OSC-04",
+      target: oneOff.due,
+      priority: "High",
+    };
+    const ticket = await demo("FX", "fault", report);
+    assert.deepEqual(await demo("FX", "fault", report), ticket);
+    const lookup = async (id) =>
+      (await demo("M1")).tasks.find((t) => t.id === id);
+    const repair = await lookup(ticket.id);
+    assert.equal(repair.id, repair.fault_id);
+    assert.equal(repair.state, "Queued");
+    assert.equal(repair.category, "Signal issue");
+    assert(
+      (await demo("M1")).tasks.every((t) => !t.fault_id || t.id === t.fault_id),
+    );
+    await assert.rejects(
+      demo("FX", "fault", { ...report, category: "Free text" }),
+      /category/,
+    );
+    const date = oneOff.due.slice(0, 10);
+    for (const time of ["07:59", "20:01"]) {
+      const due = date + "T" + time + "+08";
+      await assert.rejects(
+        demo("M1", "create_task", { ...oneOff, due }),
+        /08:00/,
+      );
+      await assert.rejects(
+        demo("FX", "fault", { ...report, request: randomUUID(), target: due }),
+        /08:00/,
+      );
+    }
+    const slot = {
+      task: ticket.id,
+      technician: "T1",
+      start: date + "T19:00+08",
+      end: date + "T20:00+08",
+      due: date + "T20:00+08",
+    };
+    await assert.rejects(
+      demo("M1", "preview_booking", { ...slot, start: date + "T07:59+08" }),
+      /08:00/,
+    );
+    const confirmSlot = async (data) =>
+      demo("M1", "confirm", await demo("M1", "preview_booking", data));
+    const { id: wo } = await confirmSlot(slot);
+    const other = await demo("M1", "create_task", oneOff);
+    await confirmSlot({ ...slot, task: other.id, technician: "T2" });
+    const transfer = {
+      ...oneOff,
+      kind: "Repair",
+      id: ticket.id,
+      version: (await lookup(ticket.id)).version,
+      technician: "T2",
+    };
+    await assert.rejects(
+      demo("M1", "update_task", transfer),
+      /Slot unavailable/,
+    );
+    assert.equal((await demo("T1")).updates[0].title, "New work order");
+    await demo("M1", "delete_task", await lookup(other.id));
+    await demo("M1", "update_task", transfer);
+    assert.equal((await demo("T1")).updates[0].title, "Task reassigned away");
+    assert(!(await demo("T1")).orders.some((o) => o.id === wo));
+    assert.equal((await demo("T2")).updates[0].title, "Task reassigned to you");
+    assert((await demo("T2")).orders.some((o) => o.id === wo));
+    await demo("M1", "delete_task", await lookup(ticket.id));
+    assert.equal((await demo("T2")).updates[0].title, "Task deleted");
+    assert.equal((await demo("M1")).updates.length, 0);
+    console.log(
+      "PASS unified fault IDs, retry, categories, MYT boundaries, conflict rollback, transfer and private alerts",
+    );
     const initial = {
       ...proposal,
       owner: "T1",
-      anchor: today,
-      lead: 7,
+      anchor: tomorrow,
       months: 6,
     };
-    const [first] = await demo("M1", "approve", { rows: [initial] });
+    const savedPlan = await demo("M1", "save_draft", { proposal: initial });
+    const approval = {
+      rows: [initial],
+      draft: savedPlan.id,
+      draft_updated_at: savedPlan.draft_updated_at,
+    };
+    await demo("M1", "preview_plan", approval);
+    const [first] = await demo("M1", "approve", approval);
+    assert(!(await demo("M1")).drafts.some((d) => d.id === savedPlan.id));
+    await assert.rejects(demo("M1", "approve", approval), /Draft unavailable/);
+    console.log("PASS approval consumes the current draft exactly once");
     const revision = { ...initial, replaces: first.id, revision: 1, months: 3 };
     await demo("M1", "preview_plan", { rows: [revision] });
     const [second] = await demo("M1", "approve", { rows: [revision] });
@@ -280,7 +565,9 @@ async function runChecks(q) {
     const snapshot = await demo("M1");
     assert(snapshot.plans.find((p) => p.id === second.id).deleted_at);
     assert(
-      !snapshot.tasks.some((t) => t.asset === proposal.asset && t.plan_id),
+      !snapshot.tasks.some(
+        (t) => t.asset === proposal.asset && t.plan_id && !t.deleted_at,
+      ),
     );
     const [replacement] = await demo("M1", "approve", { rows: [initial] });
     await assert.rejects(change(second.id, "restore_plan"), /Another schedule/);
@@ -294,21 +581,115 @@ async function runChecks(q) {
     const conflict = {
       ...revision,
       revision: (await getPlan(second.id)).revision,
+      owner: "T3",
     };
-    for (const action of ["preview_plan", "approve"]) {
-      await assert.rejects(demo("M1", action, { rows: [conflict] }), {
-        message: /^A task already exists/,
-      });
-    }
     await assert.rejects(
       demo("M1", "preview_plan", { rows: [conflict], source: "csv" }),
-      { message: /^Row 2/ },
+      /Row 2/,
+    );
+    const current = async (person, plan) => {
+      const d = await demo(person);
+      return d.orders.filter(
+        (w) =>
+          !w.ended_at &&
+          d.tasks.some((t) => t.id === w.task_id && t.plan_id === plan),
+      );
+    };
+    const year = Number(today.slice(0, 4)) + 1;
+    const move = {
+      ...conflict,
+      anchor: year + "-01-31",
+      owner: "T2",
+      months: 1,
+    };
+    const plannedSlot = {
+      task: "T-014",
+      technician: "T2",
+      start: move.anchor + "T17:00+08",
+      end: move.anchor + "T18:00+08",
+      due: move.anchor + "T19:00+08",
+    };
+    const beforeMove = await demo("M1", "preview_booking", plannedSlot);
+    await demo("M2", "approve", { rows: [move] });
+    assert.equal((await current("T1", second.id)).length, 0);
+    assert.equal((await demo("T1")).updates[0].title, "Plan reassigned away");
+    assert.equal((await demo("T2")).updates[0].title, "Plan reassigned to you");
+    const [assigned] = await current("T2", second.id);
+    assert.equal(
+      Date.parse(assigned.start_at),
+      Date.parse(move.anchor + "T17:00+08:00"),
+    );
+    assert.equal(assigned.end_at, assigned.due_at);
+    assert.equal(
+      Date.parse(assigned.due_at),
+      Date.parse(move.anchor + "T18:00+08:00"),
+    );
+    await assert.rejects(demo("M1", "confirm", beforeMove), /Slot unavailable/);
+    await assert.rejects(
+      demo("M1", "preview_booking", plannedSlot),
+      /Slot unavailable/,
+    );
+    await assert.rejects(
+      demo("M1", "preview_booking", {
+        ...plannedSlot,
+        start: move.anchor + "T16:30+08",
+        end: move.anchor + "T17:01+08",
+      }),
+      /Slot unavailable/,
+    );
+    await demo("M1", "preview_booking", {
+      ...plannedSlot,
+      start: move.anchor + "T16:00+08",
+      end: move.anchor + "T17:00+08",
+    });
+    await demo("M1", "preview_booking", {
+      ...plannedSlot,
+      start: move.anchor + "T18:00+08",
+      end: move.anchor + "T19:00+08",
+    });
+    const temp = await demo("M1", "create_task", oneOff);
+    await confirmSlot({ ...plannedSlot, task: temp.id, technician: "T1" });
+    await assert.rejects(
+      demo("M1", "update_task", {
+        ...oneOff,
+        id: temp.id,
+        version: (await lookup(temp.id)).version,
+        technician: "T2",
+      }),
+      /Slot unavailable/,
+    );
+    await demo("M1", "delete_task", await lookup(temp.id));
+    const verify = (order, kind, event = randomUUID()) =>
+      demo("FX", "review", {
+        event,
+        order,
+        kind,
+        evidence: "Check",
+        reason: "Retry",
+      });
+    await verify(assigned.id, "Failed");
+    const [retry] = await current("T2", second.id);
+    assert.notEqual(retry.id, assigned.id);
+    assert.equal(retry.due_at, assigned.due_at);
+    const event = randomUUID();
+    await verify(retry.id, "Passed", event);
+    await verify(retry.id, "Passed", event);
+    await demo("M1", "preview_booking", plannedSlot);
+    console.log(
+      "PASS plan blocks overlapping previews, stale confirmations and transfers, allows adjacent slots, releases on pass",
+    );
+    const feb = new Date(Date.UTC(year, 2, 0)).toISOString().slice(0, 10);
+    assert.equal((await getPlan(second.id)).next_due, feb);
+    const [next] = await current("T2", second.id);
+    assert.equal(Date.parse(next.due_at), Date.parse(feb + "T18:00+08:00"));
+    await verify(next.id, "Passed");
+    assert.equal((await getPlan(second.id)).next_due, year + "-03-31");
+    assert.equal((await current("T2", second.id)).length, 1);
+    console.log(
+      "PASS automatic assignment, owner transfer, rework, idempotent review and month-end cycles",
     );
     await change(second.id, "delete_plan");
-    assert.equal(
-      (await demo("M1")).tasks.filter((t) => t.plan_id === second.id).length,
-      1,
-    );
+    assert.equal((await current("T2", second.id)).length, 0);
     await assert.rejects(
       change(second.id, "purge_plan", "T1"),
       /not permitted/,
@@ -323,20 +704,222 @@ async function runChecks(q) {
     );
     assert.equal(
       (await demo("M1")).tasks.filter(
-        (t) => t.original_plan_id === second.id && t.plan_id === null,
+        (t) => t.original_plan_id === second.id && t.state === "Completed",
       ).length,
-      1,
+      2,
     );
     await assert.rejects(change(second.id, "restore_plan"), /unavailable/);
-    await assert.rejects(
-      demo("M1", "approve", { rows: [initial] }),
-      /A task already exists/,
-    );
     await change(replacement.id, "purge_plan");
+    const cycle = {
+      ...initial,
+      months: 1,
+      anchor: year + "-05-01",
+      start: "09:15",
+      end: "10:45",
+    };
+    const overlap = { ...cycle, asset: "DMM-08", start: "10:44", end: "11:00" };
+    const submitPlans = (rows, action = "approve") =>
+      demo("M1", action, { rows, source: "csv" });
+    for (const action of ["preview_plan", "approve"]) {
+      await assert.rejects(
+        submitPlans([cycle, overlap], action),
+        /Row 3 · Slot unavailable/,
+      );
+      for (const hours of [
+        { start: "07:59" },
+        { end: "20:01" },
+        { start: "10:45" },
+        { end: "" },
+        { start: "9:15" },
+      ]) {
+        await assert.rejects(
+          submitPlans([{ ...cycle, ...hours }], action),
+          /08:00/,
+        );
+      }
+    }
+    const [custom] = await submitPlans([cycle]);
+    const [work] = await current("T1", custom.id);
+    assert.equal(
+      Date.parse(work.start_at),
+      Date.parse(cycle.anchor + "T09:15+08:00"),
+    );
+    assert.equal(
+      Date.parse(work.due_at),
+      Date.parse(cycle.anchor + "T10:45+08:00"),
+    );
+    await assert.rejects(
+      submitPlans([overlap], "preview_plan"),
+      /Slot unavailable/,
+    );
+    await assert.rejects(submitPlans([overlap]), /Slot unavailable/);
+    await submitPlans([{ ...overlap, start: "10:45" }], "preview_plan");
+    await submitPlans([{ ...overlap, owner: "T2" }], "preview_plan");
+    const future = { ...overlap, anchor: year + "-06-01" };
+    const [blocker] = await submitPlans([future]);
+    const result = await verify(work.id, "Passed");
+    assert.equal(result.needs_booking, custom.id);
+    const blocked = await getPlan(custom.id);
+    assert(blocked.needs_booking);
+    assert.equal((await current("T1", custom.id)).length, 0);
+    assert.equal((await lookup(work.task_id)).state, "Completed");
+    const revised = {
+      ...cycle,
+      anchor: future.anchor,
+      replaces: custom.id,
+      revision: blocked.revision,
+      start: "11:00",
+      end: "12:15",
+    };
+    await submitPlans([revised]);
+    assert.equal((await getPlan(custom.id)).needs_booking, false);
+    const [rebooked] = await current("T1", custom.id);
+    await verify(rebooked.id, "Passed");
+    const [july] = await current("T1", custom.id);
+    assert.equal(
+      Date.parse(july.start_at),
+      Date.parse(year + "-07-01T11:00+08:00"),
+    );
+    assert.equal(
+      Date.parse(july.due_at),
+      Date.parse(year + "-07-01T12:15+08:00"),
+    );
+    const [priorOrder] = await current("T1", blocker.id);
+    await change(blocker.id, "delete_plan");
+    await assert.rejects(
+      demo("M1", "preview_booking", {
+        ...plannedSlot,
+        task: priorOrder.task_id,
+      }),
+      /Task changed/,
+    );
+    const [alternate] = await submitPlans([{ ...future, asset: "SA-03" }]);
+    await assert.rejects(
+      change(blocker.id, "restore_plan"),
+      /Slot unavailable/,
+    );
+    assert((await getPlan(blocker.id)).deleted_at);
+    await change(alternate.id, "delete_plan");
+    await change(blocker.id, "restore_plan");
+    const one = await demo("M1", "create_task", oneOff);
+    await confirmSlot({ ...plannedSlot, task: one.id, technician: "T1" });
+    const collided = {
+      ...cycle,
+      asset: "FG-11",
+      anchor: move.anchor,
+      start: "17:59",
+      end: "19:00",
+    };
+    await assert.rejects(
+      submitPlans([collided], "preview_plan"),
+      /Slot unavailable/,
+    );
+    await assert.rejects(submitPlans([collided]), /Slot unavailable/);
+    console.log(
+      "PASS custom plan hours, atomic CSV, overlap, adjacency, restore, rebooking and recurrence",
+    );
+    // Race the same slot through two different workflows and connections.
+    const raceDay = year + "-08-15";
+    const racing = {
+      ...collided,
+      anchor: raceDay,
+      start: "13:00",
+      end: "14:00",
+    };
+    const before = await demo("M2", "preview_booking", {
+      task: "T-014",
+      technician: "T1",
+      start: raceDay + "T13:59+08:00",
+      end: raceDay + "T15:00+08:00",
+      due: raceDay + "T16:00+08:00",
+    });
+    await submitPlans([racing], "preview_plan");
+    const outcomes = await Promise.allSettled([
+      submitPlans([racing]),
+      q("select public.f3_demo_api('M2','confirm',$1)", [before]),
+    ]);
+    assert.equal(outcomes.filter((o) => o.status === "fulfilled").length, 1);
+    assert.match(
+      outcomes.find((o) => o.status === "rejected").reason.message,
+      /Slot unavailable/,
+    );
+    const afterRace = await demo("M1");
+    const winner = afterRace.orders.filter(
+      (o) =>
+        o.technician === "T1" &&
+        !o.ended_at &&
+        Date.parse(o.start_at) < Date.parse(raceDay + "T14:00+08:00") &&
+        Date.parse(o.end_at) > Date.parse(raceDay + "T13:59+08:00"),
+    );
+    assert.equal(winner.length, 1);
+    assert.equal(
+      afterRace.plans.some((p) => p.asset === racing.asset),
+      winner[0].task_id !== "T-014",
+    );
+    console.log(
+      "PASS simultaneous plan approval and one-off booking produce one reservation",
+    );
+    // Rescheduling keeps WO-000. Its old escalations must disappear and
+    // the same technician must be eligible for a reminder at the new time.
+    const reminders = async (id) =>
+      (await demo(id)).notices.filter((n) => n.task_id === "T-016");
+    await q("select f3_demo.tick()");
+    assert.equal((await reminders("M1")).length, 1);
+    assert.equal((await reminders("T1")).length, 1);
+    const upcoming = {
+      asset: "GEN-06",
+      kind: "Calibration",
+      owner: "T1",
+      anchor: tomorrow,
+      start: "08:00",
+      end: "09:00",
+      months: 3,
+      replaces: "P-09",
+      revision: (await getPlan("P-09")).revision,
+    };
+    await demo("M1", "approve", { rows: [upcoming] });
+    await q("select f3_demo.tick()");
+    assert.deepEqual(
+      [(await reminders("M1")).length, (await reminders("T1")).length],
+      [0, 1],
+      "Remove the obsolete escalation and refresh the reminder",
+    );
+    const [notice] = await reminders("T1");
+    assert.equal(
+      Date.parse(notice.due_at),
+      Date.parse(tomorrow + "T09:00+08:00"),
+    );
+    await q("select f3_demo.tick()");
+    assert.deepEqual(await reminders("T1"), [notice]);
+    const reschedule = async (owner, anchor) => {
+      await demo("M1", "approve", {
+        rows: [
+          {
+            ...upcoming,
+            anchor,
+            owner,
+            revision: (await getPlan("P-09")).revision,
+          },
+        ],
+      });
+      await q("select f3_demo.tick()");
+    };
+    await reschedule("T2", tomorrow);
+    assert.equal((await reminders("T1")).length, 0);
+    assert.equal((await reminders("T2")).length, 1);
+    await reschedule("T1", tomorrow);
+    assert.equal((await reminders("T1")).length, 1);
+    assert.equal((await reminders("T2")).length, 0);
+    await reschedule("T1", date);
+    assert.equal((await reminders("T1")).length, 0);
+    assert.equal((await reminders("M2")).length, 0);
+    console.log(
+      "PASS rescheduled reminder, cleared escalation and scheduler deduplication",
+    );
     // Purging an assigned plan must not remove its task or technician's work order.
     await change("P-09", "delete_plan");
     await change("P-09", "purge_plan");
-    assert.equal((await demo("T1")).orders[0].id, "WO-000");
+    assert((await demo("T1")).orders.some((o) => o.id === "WO-000"));
     assert.equal(
       (await demo("T1")).tasks.find((t) => t.id === "T-016").original_plan_id,
       "P-09",

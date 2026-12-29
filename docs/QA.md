@@ -1,4 +1,19 @@
-# Local sign-in tests · 29 December 2026 (MYT)
+# Local regression · 30 December 2026 (MYT)
+
+Run `npm run test:local` from the project root. This builds the production client, applies the migrations to disposable PostgreSQL databases and exercises the local app in Chrome. The checks use simulated phone widths and local change notifications. They do not verify GitHub Pages, Supabase Realtime or the hosted scheduler.
+
+| Case | Reproduction | Result after the fix |
+|---|---|---|
+| Concurrent draft edits | Open one author's draft in two sessions. Enter 8 months in one and save 9 in the other. The older editor could overwrite the saved value. | The first editor keeps 8 on screen and warns about the conflict. Reopening shows 9. PostgreSQL rejects stale saves, previews, approvals and deletes. Approving the current version consumes it once. |
+| Rescheduled reminders | Move overdue plan P-09 to tomorrow, 08:00–09:00 MYT, keeping WO-000. The old escalation remained and the new reminder was missing. | After the scheduler runs, the old escalation is gone and the technician has one reminder due at 09:00. Repeating the check keeps the same reminder. Reassigning twice moves it to the current technician. Moving the visit outside the reminder window clears it. |
+
+The draft checks use `tests/plans-ui.mjs` and `tests/run.mjs`. The reminder checks call `f3_demo.tick()` in `tests/run.mjs` and inspect the database notices returned to each role. They do not test external message delivery.
+
+The final run passed the build, 20 database checks and 23 browser and session checks. In `tests/manager.mjs`, F5 rejected a failure without a reason. After the manager supplied a reason, the original slot became available for reassignment. The replacement order passed verification. After a reload, phone History showed the first order as Returned with its reason and the replacement as Completed.
+
+The release run added a paired browser check with empty login fields, all three display modes, session recovery, account switching and sign-out. All 24 browser and session checks passed. A separate `node tests/run.mjs --upgrade` run applied the nine pending migrations in one transaction. It preserved an issued order whose plan had been purged and kept superseded unassigned visits out of active work.
+
+## Local sign-in tests · 29 December 2026 (MYT)
 
 Run `npm run test:login` in the project directory. The test uses an isolated PostgreSQL instance and a local browser on port 4189. It reads the four sample accounts from [README.md](../README.md). The hosted client uses the same accounts with a separate data store. Run `node scripts/check.mjs` to check the deployed accounts and access rules.
 

@@ -35,8 +35,10 @@ await page.route("**/*", async (route) => {
       i < count ? null : new Date(Date.UTC(2026, 11, 28, 0, -i)).toISOString(),
   }));
   data.tasks = Array.from({ length: 43 }, (_, i) => ({
-    ...data.tasks[0],
+    ...data.tasks.find((t) => !t.plan_id),
     id: "TX-" + (100 + i),
+    completed_at: null,
+    instructions: i % 2 === 0 ? '=SUM(1,2) 测试 "Check"' : "Other",
     state: i < 31 ? "Queued" : "Assigned",
   }));
   await route.fulfill({ json: data });
@@ -72,10 +74,29 @@ try {
   await check(7, "21–27 of 27");
   await button("Active").click();
   await check(1, "41–41 of 41");
+  const plans = page.getByRole("searchbox", { name: "Search plans" });
+  await plans.fill("px-1");
+  await check(20, "1–20 of 41");
+  const allPlans = page.waitForEvent("download");
+  await button("Export CSV").click();
+  const planCsv = Papa.parse(
+    fs.readFileSync(await (await allPlans).path(), "utf8"),
+    { header: true },
+  ).data;
+  assert.equal(planCsv.length, 41);
+  assert(planCsv.every((p) => p.State === "Active"));
+  await plans.fill("px-13");
+  await check(10, "1–10 of 10");
+  await plans.fill("no-matches");
+  assert(await button("Export CSV").isDisabled());
+  await button("Clear").click();
+  await button("Page 3").click();
   count = 40;
   await button("Refresh").click();
   await check(20, "21–40 of 40");
   await button("History").click();
+  await check(10, "1–10 of 27");
+  await button("Page 3").click();
   await check(7, "21–27 of 27");
   await button("Previous page").click();
   await check(10, "11–20 of 27");
@@ -84,8 +105,69 @@ try {
   await button("History").click();
   await check(10, "1–10 of 27");
   await fit();
-  await button("Task queue").click();
+  await button("Tasks").click();
   await check(5, "1–5 of 43");
+  const tick = (name) => page.getByRole("checkbox", { name, exact: true });
+  await tick("Select TX-100").check();
+  await button("Next page").click();
+  await tick("Select TX-105").check();
+  await button("Customize CSV").click();
+  assert.equal(await page.getByLabel("Export scope").inputValue(), "selected");
+  await button("Clear columns").click();
+  assert(await button("Download CSV").isDisabled());
+  await tick("Task").check();
+  await tick("Instructions").check();
+  await page.getByLabel("Export from").fill("2099-01-01");
+  assert(await button("Download CSV").isDisabled());
+  await page.getByLabel("Export through").fill("2098-01-01");
+  await page.getByText(/Choose an end date/).waitFor();
+  assert(await button("Download CSV").isDisabled());
+  await button("Reset dates").click();
+  const dueDate = await page.getByLabel("Export date field");
+  await dueDate.selectOption("CompletedMYT");
+  await page.getByLabel("Export from").fill("2000-01-01");
+  assert(await button("Download CSV").isDisabled());
+  await dueDate.selectOption("OriginalDueMYT");
+  assert(await button("Download CSV").isEnabled());
+  await button("Reset dates").click();
+  await page.setViewportSize({ width: 340, height: 760 });
+  assert(
+    await page
+      .locator("dialog")
+      .evaluate((d) => d.scrollWidth <= d.clientWidth + 1),
+  );
+  await page.setViewportSize({ width: 1260, height: 860 });
+  await page.screenshot({ path: "test-results/overview/csv.png" });
+  const batch = page.waitForEvent("download");
+  await button("Download CSV").click();
+  const parsed = Papa.parse(
+    fs.readFileSync(await (await batch).path(), "utf8"),
+    { header: true },
+  );
+  assert.deepEqual(parsed.meta.fields, ["Task", "Instructions"]);
+  assert.deepEqual(
+    parsed.data.map((r) => r.Task),
+    ["TX-100", "TX-105"],
+  );
+  assert(parsed.data[0].Instructions.startsWith("'="));
+  await button("Clear selection").click();
+  await tick("Select page").check();
+  await button("Export selected (5)").waitFor();
+  await button("Select all 43").click();
+  const bulk = page.waitForEvent("download");
+  await button("Export selected (43)").click();
+  assert.equal(
+    Papa.parse(fs.readFileSync(await (await bulk).path(), "utf8"), {
+      header: true,
+    }).data.length,
+    43,
+  );
+  const search = page.getByRole("searchbox", { name: "Search tasks" });
+  await search.fill("TX-100");
+  await button("Export selected (1)").waitFor();
+  await search.fill("");
+  await button("Export selected (1)").waitFor();
+  await button("Clear selection").click();
   await button("Page 5").click();
   await check(5, "21–25 of 43");
   await button("Page 7").click();
@@ -105,10 +187,26 @@ try {
   ).data;
   assert.equal(csv.length, 31);
   assert(csv.every((t) => t.State === "Queued"));
+  const tasks = page.getByRole("searchbox", { name: "Search tasks" });
+  await tasks.fill("  测试   cHeCk  ");
+  await check(16, "1–16 of 16");
+  const filtered = page.waitForEvent("download");
+  await button("Export CSV").click();
+  const raw = fs.readFileSync(await (await filtered).path(), "utf8");
+  assert.equal(raw.charCodeAt(0), 0xfeff);
+  const selected = Papa.parse(raw, { header: true }).data;
+  assert.equal(selected.length, 16);
+  assert(
+    selected.every(
+      (t) =>
+        t.Instructions === `'=SUM(1,2) 测试 "Check"` && t.State === "Queued",
+    ),
+  );
   await page.getByLabel("Due from").fill("2099-01-01");
   await page.getByText(/No tasks match/).waitFor();
   assert.equal(await range.count(), 0);
   await button("Clear").click();
+  assert.equal(await tasks.inputValue(), "");
   await check(20, "1–20 of 43");
   await size.selectOption("10");
   await check(10, "1–10 of 43");
@@ -123,7 +221,7 @@ try {
     await button("Plans").click();
     await button("History").click();
     await fit();
-    await button("Task queue").click();
+    await button("Tasks").click();
   }
   assert.deepEqual(outside, []);
   console.log(
